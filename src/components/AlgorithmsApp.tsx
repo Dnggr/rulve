@@ -1,11 +1,11 @@
 "use client";
 
-import Link from "next/link";
 import { useCallback, useMemo, useRef, useState } from "react";
 import CubeView, { type CubeViewHandle } from "./CubeView";
 import LastLayerDiagram from "./LastLayerDiagram";
 import F2LDiagram from "./F2LDiagram";
-import { Icon, Logo } from "./ui";
+import { Icon } from "./ui";
+import SiteNav from "./SiteNav";
 import { ALGORITHMS, GROUPS, algsInGroup, type AlgGroup, type Algorithm, type Level } from "@/lib/cube/algorithms";
 import { applyMoves, invertAlg, parseAlg, solvedState, type CubeState } from "@/lib/cube/model";
 import { describeMove, isRotation } from "@/lib/cube/notation";
@@ -142,12 +142,7 @@ export default function AlgorithmsApp() {
 
   return (
     <main className="flex-1 w-full">
-      <header className="mx-auto max-w-6xl px-4 md:px-5 pt-[max(0.9rem,env(safe-area-inset-top))] pb-2 flex items-center justify-between">
-        <Logo />
-        <Link href="/solve" className="btn btn-ghost px-4 py-2 text-sm">
-          Open solver
-        </Link>
-      </header>
+      <SiteNav active="/algorithms" />
 
       <div className="mx-auto max-w-6xl md:px-5 md:grid md:grid-cols-[400px_1fr] md:gap-6 md:items-start">
         {/* viewer */}

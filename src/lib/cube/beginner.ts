@@ -53,7 +53,7 @@ export interface SolveStage {
   steps: SolveStep[];
 }
 
-export type Method = "beginner" | "intermediate" | "advanced";
+export type Method = "beginner" | "intermediate" | "advanced" | "master";
 
 export interface Solution {
   method: Method;
@@ -313,6 +313,7 @@ export const solveBeginner = (input: CubeState) => solve(input, "beginner");
 
 /** Solve with the chosen method. Both share the first two layers. */
 export function solve(input: CubeState, method: Method = "beginner"): Solution {
+  if (method === "master") throw new Error("The master solution comes from the solver worker (see master.ts)");
   let s = input;
   const stages: SolveStage[] = [];
   let current: SolveStage;
@@ -941,4 +942,10 @@ export function solve(input: CubeState, method: Method = "beginner"): Solution {
     if (last && last.group === "u") push({ title: "Last turn!", detail: "Turn the top layer to line it up, and you're done!", moves: last.moves, kind: "auf" });
     if (!current!.steps.length) current!.steps.push({ title: "PLL skip!", detail: "Everything is already home. Lucky!", moves: [], kind: "auf" });
   }
+}
+
+/** Shortest cross on the bottom face (≤ 8 moves). */
+export function optimalCrossFor(s: CubeState): string[] {
+  const w = centerColor(s, "D");
+  return optimalCross(crossEdges(s).map((e) => locateSticker(s, w, e)));
 }

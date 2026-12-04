@@ -1,6 +1,8 @@
 "use client";
 
 import Link from "next/link";
+import { masterSolution } from "@/lib/cube/master";
+import { solveShortest, warmSolver } from "@/lib/solver/client";
 import { useEffect, useState } from "react";
 import InputScreen, { emptyEditor } from "./InputScreen";
 import SolvePlayer from "./SolvePlayer";
@@ -42,7 +44,7 @@ export default function RulveApp() {
     /* eslint-disable react-hooks/set-state-in-effect -- one-time hydration from localStorage */
     if (saved) {
       setMirrored(saved.mirrored);
-      if (saved.method === "beginner" || saved.method === "intermediate" || saved.method === "advanced") setMethod(saved.method);
+      if (saved.method && ["beginner", "intermediate", "advanced", "master"].includes(saved.method)) setMethod(saved.method);
       setEditor(Uint8Array.from(saved.editor, Number));
     }
     if (window.location.hash === "#demo") {
@@ -58,14 +60,27 @@ export default function RulveApp() {
     localStorage.setItem(STORE, JSON.stringify({ editor: stateToString(editor), mirrored, method } satisfies Saved));
   }, [editor, mirrored, method, ready]);
 
-  const startSolve = (s: CubeState) => {
+  const [thinking, setThinking] = useState(false);
+  useEffect(() => {
+    if (method === "master") warmSolver();
+  }, [method]);
+
+  const startSolve = async (s: CubeState) => {
     try {
-      setSolving({ start: s, solution: solve(s, method) });
+      let solution: Solution;
+      if (method === "master") {
+        setThinking(true);
+        const moves = await solveShortest(s);
+        solution = masterSolution(s, moves, solve(s, "advanced").moveCount);
+      } else solution = solve(s, method);
+      setSolving({ start: s, solution });
       setError(null);
       window.scrollTo({ top: 0 });
     } catch (e) {
       console.error(e);
       setError("Something went wrong while solving this cube. Please double-check the stickers.");
+    } finally {
+      setThinking(false);
     }
   };
 
@@ -83,10 +98,11 @@ export default function RulveApp() {
                 beginner: "bg-cube-g/15 text-[#5ee39a] ring-cube-g/30",
                 intermediate: "bg-cube-y/15 text-cube-y ring-cube-y/30",
                 advanced: "bg-cube-o/15 text-cube-o ring-cube-o/30",
+                master: "bg-cube-r/20 text-[#ff8da1] ring-cube-r/40",
               }[solving?.solution.method ?? method]
             }`}
           >
-            {{ beginner: "Beginner", intermediate: "Intermediate", advanced: "Advanced" }[solving?.solution.method ?? method]}
+            {{ beginner: "Beginner", intermediate: "Intermediate", advanced: "Advanced", master: "Master" }[solving?.solution.method ?? method]}
           </span>
         </div>
       </header>
@@ -110,6 +126,15 @@ export default function RulveApp() {
           onSolve={startSolve}
           autoDemo={autoDemo}
         />
+      )}
+      {thinking && (
+        <div className="fixed inset-0 z-50 grid place-items-center bg-bg/80 backdrop-blur-sm" role="status">
+          <div className="text-center px-8">
+            <div className="mx-auto w-12 h-12 rounded-full border-4 border-white/10 border-t-cube-y animate-spin" />
+            <p className="mt-4 font-semibold">Looking millions of moves ahead…</p>
+            <p className="text-sm text-muted mt-1">The computer is searching for the shortest solution.</p>
+          </div>
+        </div>
       )}
     </main>
   );

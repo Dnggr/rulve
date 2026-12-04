@@ -239,8 +239,9 @@ export default function SolvePlayer({ start, solution, onExit }: Props) {
               <div className="text-5xl">🎉</div>
               <h2 className="font-[family-name:var(--font-display)] text-2xl font-bold mt-3">Solved!</h2>
               <p className="text-muted mt-2 text-sm">
-                {solution.moveCount} turns{total > solution.moveCount ? ` + ${total - solution.moveCount} cube rotations` : ""} across {solution.stages.length} stages. Solve a
-                few more cubes and the algorithms will stick.
+                {solution.method === "master"
+                  ? `Just ${solution.moveCount} turns! Nobody can learn to find these by hand, but now you know how close to perfect a solve can be.`
+                  : `${solution.moveCount} turns${total > solution.moveCount ? ` + ${total - solution.moveCount} cube rotations` : ""} across ${solution.stages.length} stages. Solve a few more cubes and the algorithms will stick.`}
               </p>
               <div className="mt-5 grid gap-2 text-left">
                 {solution.stages.map((st) => (
@@ -258,12 +259,14 @@ export default function SolvePlayer({ start, solution, onExit }: Props) {
                 <button className="btn btn-ghost py-3" onClick={() => jump(0)}>
                   Watch again from the start
                 </button>
-                <Link href="/algorithms" className="text-sm text-cube-y mt-1">
+                <Link href={solution.method === "advanced" ? "/train" : solution.method === "master" ? "/timer" : "/algorithms"} className="text-sm text-cube-y mt-1">
                   {solution.method === "beginner"
                     ? "Ready for more? Learn the 4-look last layer →"
                     : solution.method === "intermediate"
                       ? "Ready for CFOP? Meet F2L, full OLL and PLL →"
-                      : "Practise the algorithms and recognition →"}
+                      : solution.method === "advanced"
+                        ? "Practise your slowest cases in the trainer →"
+                        : "Time yourself with the speed timer →"}
                 </Link>
               </div>
             </div>

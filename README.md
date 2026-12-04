@@ -32,6 +32,14 @@
 - `/algorithms` has level tabs, all 41 F2L cases with 3D-style diagrams, OLL by shape family, a simple CFOP explainer, and quizzes for OLL families and all 21 PLLs.
 - Case descriptions are generated from the cube itself (`src/lib/cube/cases.ts`), so the text always matches the picture.
 
+## Level 4 — Master
+
+- **Shortest solutions:** Kociemba's two-phase algorithm (`src/lib/solver/twophase.ts`) runs in a web worker and finds ~20-move solutions in under a second (tested: 500 cubes, average 20.1 moves, never more than 22). The solver shows it in two parts: "tidy up", then "finish with only U/D and half turns", next to the CFOP move count for the same cube.
+- **Timer** (`/timer`): hold-to-start competition timer with optional 15 s inspection (+2 / DNF), official-style random-state scrambles with a cube-net preview, best / ao5 / ao12 / mean (WCA trimming rules), a progress chart and a solve list with penalties.
+- **Case trainer** (`/train`): drills OLL, PLL or F2L cases (filter by family). Setups are short face-turn scrambles from the two-phase solver, so they don't give the algorithm away. Cases you haven't tried come first, then the slowest ones come up more often.
+- **Cross trainer** (`/train`): 15 s to plan the cross, then do it. Afterwards it shows the shortest cross in 3D, and the shortest cross on every colour (colour neutrality).
+- All stats are stored in `localStorage` on the device; no account needed.
+
 ## Develop
 
 ```bash
@@ -64,4 +72,4 @@ npm run build
 1. ~~Camera scanning~~ ✓
 2. ~~Intermediate: 4-look last layer~~ ✓
 3. ~~Advanced~~ ✓: full CFOP (F2L, 57 OLL, 21 PLL)
-4. Master: optimal ~20-move solutions, timer and practice
+4. ~~Master~~ ✓: optimal ~20-move solutions, timer and practice

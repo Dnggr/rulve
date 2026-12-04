@@ -27,7 +27,7 @@ const levels = [
   { name: "Beginner", sub: "Layer by layer · 7 stages · 6 algorithms", ready: true, color: "var(--cube-g)" },
   { name: "Intermediate", sub: "4-look last layer · 15 algorithms", ready: true, color: "var(--cube-y)" },
   { name: "Advanced", sub: "Full CFOP · 41 F2L cases, 57 OLL, 21 PLL", ready: true, color: "var(--cube-o)" },
-  { name: "Master", sub: "Optimal ~20-move solutions · speed training", ready: false, color: "var(--cube-r)" },
+  { name: "Master", sub: "~20-move solutions · timer · case and cross trainers", ready: true, color: "var(--cube-r)" },
 ];
 
 export default function Home() {
@@ -36,8 +36,14 @@ export default function Home() {
       <header className="mx-auto max-w-6xl px-5 pt-[max(1.25rem,env(safe-area-inset-top))] flex items-center justify-between">
         <Logo />
         <nav className="flex items-center gap-4">
-          <Link href="/algorithms" className="text-sm text-muted hover:text-fg">
+          <Link href="/algorithms" className="hidden sm:inline text-sm text-muted hover:text-fg">
             Algorithms
+          </Link>
+          <Link href="/timer" className="text-sm text-muted hover:text-fg">
+            Timer
+          </Link>
+          <Link href="/train" className="text-sm text-muted hover:text-fg">
+            Train
           </Link>
           <Link href="/solve" className="btn btn-ghost px-4 py-2 text-sm">
             Open solver
