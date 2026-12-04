@@ -21,9 +21,11 @@ export default function Home() {
   return (
     <main className="flex-1 w-full">
       <SiteNav>
-        <Link href="/solve" className="hidden md:inline-flex btn btn-ghost px-4 py-2 text-sm">
-          Open solver
-        </Link>
+        <span className="hidden md:block">
+          <Link href="/solve" className="btn btn-ghost px-4 py-2 text-sm">
+            Open solver
+          </Link>
+        </span>
       </SiteNav>
 
       {/* hero: the product itself, running */}

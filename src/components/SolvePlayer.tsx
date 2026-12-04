@@ -66,6 +66,33 @@ export default function SolvePlayer({ start, solution, onExit }: Props) {
   const [focusOn, setFocusOn] = useState(true);
   const [showHelp, setShowHelp] = useState(false);
   const [showIntro, setShowIntro] = useState(true);
+  const [showOutline, setShowOutline] = useState(false);
+  const body = useRef<HTMLDivElement>(null);
+
+  // keep the screen on: your hands are busy with the cube
+  useEffect(() => {
+    type Lock = { release: () => Promise<void> };
+    const wl = (navigator as Navigator & { wakeLock?: { request: (t: "screen") => Promise<Lock> } }).wakeLock;
+    if (!wl) return;
+    let lock: Lock | null = null;
+    let gone = false;
+    const get = () =>
+      wl.request("screen").then(
+        (l) => {
+          if (gone) l.release();
+          else lock = l;
+        },
+        () => {},
+      );
+    const onVisible = () => document.visibilityState === "visible" && get();
+    get();
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      gone = true;
+      document.removeEventListener("visibilitychange", onVisible);
+      lock?.release().catch(() => {});
+    };
+  }, []);
 
   const done = cursor >= total;
   // the step we're on = the one containing the next move (or the last one when finished)
@@ -76,6 +103,10 @@ export default function SolvePlayer({ start, solution, onExit }: Props) {
   const sEnd = step ? sStart + step.moves.length : 0;
   const posInStep = cursor - sStart;
   const nextToken = !done ? flat[cursor].token : null;
+  const stepKey = done ? "done" : `${cur?.stage}:${cur?.step}`;
+  useEffect(() => {
+    body.current?.scrollTo({ top: 0 });
+  }, [stepKey]);
 
   const highlight = useMemo(() => {
     if (!focusOn || done || !step?.focus) return null;
@@ -171,14 +202,13 @@ export default function SolvePlayer({ start, solution, onExit }: Props) {
   const topColor = centerColor(start, "U");
   const frontColor = centerColor(start, "F");
 
-  return (
-    <div className="flex-1 w-full mx-auto max-w-6xl lg:max-w-[88rem] flex flex-col md:grid md:grid-cols-[1fr_440px] lg:grid-cols-[250px_1fr_440px] md:gap-6 md:px-5 md:pb-6 min-h-0 overflow-hidden">
-      <Confetti fire={done} />
-
-      {/* outline of the whole solve (wide screens) */}
-      <nav className="hidden lg:flex flex-col min-h-0 glass rounded-3xl p-3" aria-label="Solve outline">
-        <p className="px-2 pt-1 pb-2 text-sm font-semibold">Your solve</p>
-        <ol className="flex-1 min-h-0 overflow-y-auto space-y-1 pr-1">
+  const pickFromOutline = (to: number) => {
+    jump(to);
+    setShowOutline(false);
+  };
+  // every stage and the steps of the current one; shown beside the cube on wide screens and in a sheet on phones
+  const outline = (
+    <ol className="space-y-1">
           {solution.stages.map((st, si) => {
             const active = !done && cur?.stage === si;
             const finished = done || (stageDone(si) && !active);
@@ -186,7 +216,7 @@ export default function SolvePlayer({ start, solution, onExit }: Props) {
             return (
               <li key={st.id}>
                 <button
-                  onClick={() => startIdx !== null && jump(startIdx)}
+                  onClick={() => startIdx !== null && pickFromOutline(startIdx)}
                   aria-current={active ? "step" : undefined}
                   className={`w-full flex items-center gap-2.5 rounded-xl px-2 py-2 text-left transition-colors ${active ? "bg-white/10" : "hover:bg-white/5"}`}
                 >
@@ -209,7 +239,7 @@ export default function SolvePlayer({ start, solution, onExit }: Props) {
                       return (
                         <li key={pi}>
                           <button
-                            onClick={() => at !== undefined && sp.moves.length > 0 && jump(at)}
+                            onClick={() => at !== undefined && sp.moves.length > 0 && pickFromOutline(at)}
                             disabled={!sp.moves.length}
                             className={`w-full text-left text-xs leading-snug rounded-lg px-2 py-1.5 transition-colors ${
                               here ? "bg-cube-y/15 text-cube-y font-semibold" : past ? "text-muted/70 hover:bg-white/5" : "text-muted hover:bg-white/5 hover:text-fg"
@@ -226,6 +256,36 @@ export default function SolvePlayer({ start, solution, onExit }: Props) {
             );
           })}
         </ol>
+  );
+
+  return (
+    <div className="flex-1 w-full mx-auto max-w-6xl lg:max-w-[88rem] flex flex-col md:grid md:grid-cols-[1fr_440px] lg:grid-cols-[250px_1fr_440px] md:gap-6 md:px-5 md:pb-6 min-h-0 overflow-hidden">
+      <Confetti fire={done} />
+
+      {showOutline && (
+        <div className="lg:hidden fixed inset-0 z-50 flex flex-col justify-end bg-black/60" onClick={() => setShowOutline(false)}>
+          <div
+            role="dialog"
+            aria-label="All steps"
+            className="rounded-t-3xl max-h-[78dvh] flex flex-col pb-[env(safe-area-inset-bottom)] bg-[#0e1119] border-t border-white/15 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between px-5 pt-4 pb-2">
+              <p className="font-semibold">Your solve</p>
+              <button className="btn btn-ghost w-10 h-10" onClick={() => setShowOutline(false)} aria-label="Close">
+                <Icon.Close width={18} height={18} />
+              </button>
+            </div>
+            <p className="px-5 text-xs text-muted">Tap a stage or step to jump there.</p>
+            <div className="overflow-y-auto px-3 py-3">{outline}</div>
+          </div>
+        </div>
+      )}
+
+      {/* outline of the whole solve (wide screens) */}
+      <nav className="hidden lg:flex flex-col min-h-0 glass rounded-3xl p-3" aria-label="Solve outline">
+        <p className="px-2 pt-1 pb-2 text-sm font-semibold">Your solve</p>
+        <div className="flex-1 min-h-0 overflow-y-auto pr-1">{outline}</div>
         <dl className="mt-2 border-t border-white/10 pt-3 px-2 pb-1 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 text-[11px] text-muted">
           {(
             [
@@ -292,17 +352,17 @@ export default function SolvePlayer({ start, solution, onExit }: Props) {
               );
             })}
           </div>
-          <div className="flex items-baseline justify-between mt-3">
+          <div className="flex items-center justify-between mt-2 md:mt-3">
             <p className="text-xs text-muted font-mono">
-              {done ? "Finished" : `Stage ${(cur?.stage ?? 0) + 1} of ${solution.stages.length}`}
+              {done ? "Finished" : `Stage ${(cur?.stage ?? 0) + 1} of ${solution.stages.length}`} · {cursor}/{total} moves
             </p>
-            <p className="text-xs text-muted font-mono">
-              {cursor}/{total} moves
-            </p>
+            <button className="lg:hidden text-xs text-cube-y font-semibold px-2 py-1 -mr-2" onClick={() => setShowOutline(true)}>
+              All steps
+            </button>
           </div>
         </div>
 
-        <div className="flex-1 overflow-y-auto px-4 md:px-5 pb-3 min-h-0">
+        <div ref={body} className="flex-1 overflow-y-auto px-4 md:px-5 pb-3 min-h-0">
           {done ? (
             <div className="fade-up py-4 text-center">
               <div className="text-5xl">🎉</div>
@@ -343,10 +403,10 @@ export default function SolvePlayer({ start, solution, onExit }: Props) {
             stage &&
             step && (
               <>
-                <div key={stage.id} className="fade-up mt-1">
-                  <h2 className="font-[family-name:var(--font-display)] text-xl md:text-2xl font-bold">{stage.name}</h2>
-                  <p className="text-sm text-muted mt-1">{stage.goal}</p>
-                  <details className="mt-2 group">
+                <div key={stage.id} className="fade-up md:mt-1">
+                  <h2 className="font-[family-name:var(--font-display)] text-lg md:text-2xl font-bold">{stage.name}</h2>
+                  <p className="text-[13px] md:text-sm text-muted mt-0.5 md:mt-1 leading-snug">{stage.goal}</p>
+                  <details className="mt-1.5 md:mt-2 group">
                     <summary className="text-xs text-cube-y cursor-pointer select-none list-none inline-flex items-center gap-1">
                       <span className="transition group-open:rotate-90">›</span> How this stage works
                     </summary>
@@ -354,7 +414,7 @@ export default function SolvePlayer({ start, solution, onExit }: Props) {
                   </details>
                 </div>
 
-                <div key={`${cur.stage}:${cur.step}`} className="fade-up mt-4 rounded-2xl bg-black/30 ring-1 ring-white/10 p-4">
+                <div key={`${cur.stage}:${cur.step}`} className="fade-up mt-3 md:mt-4 rounded-2xl bg-black/30 ring-1 ring-white/10 p-3.5 md:p-4">
                   <div className="flex items-start gap-2">
                     <span
                       className={`mt-0.5 shrink-0 text-[10px] uppercase tracking-wider font-bold rounded-md px-1.5 py-0.5 ${

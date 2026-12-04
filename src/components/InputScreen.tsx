@@ -162,6 +162,34 @@ export default function InputScreen({ editor, mirrored, onChange, onMirroredChan
 
   const faceBase = faceIndex(face) * 9;
   const faceIdx = ORDER.indexOf(face);
+  const leftOnFace = Array.from({ length: 9 }, (_, i) => editor[faceBase + i]).filter((v) => v === EMPTY).length;
+  /** the next face that still has empty stickers (or simply the next one) */
+  const nextFace = () => {
+    for (let k = 1; k <= 6; k++) {
+      const f = ORDER[(faceIdx + k) % 6];
+      if (!faceDone(f)) return setFace(f);
+    }
+    setFace(ORDER[(faceIdx + 1) % 6]);
+  };
+
+  const palette = (dock: boolean) => (
+    <div className="grid grid-cols-6 gap-2">
+      {COLOR_IDS.map((c) => (
+        <button
+          key={c}
+          onClick={() => setBrush(c)}
+          className={`relative rounded-xl flex items-end justify-center pb-1 transition ${dock ? "h-11" : "aspect-square"} ${
+            brush === c ? "ring-[3px] ring-white scale-105" : "ring-1 ring-white/15 hover:scale-105"
+          }`}
+          style={{ background: COLOR_HEX[c] }}
+          aria-label={`Paint ${cname(c)}`}
+          aria-pressed={brush === c}
+        >
+          <span className={`text-[10px] font-mono font-semibold rounded px-1 ${counts[c] > 9 ? "bg-[#ff3b5c] text-white" : "bg-black/45 text-white"}`}>{counts[c]}/9</span>
+        </button>
+      ))}
+    </div>
+  );
 
   // method + solve + shortcuts: under the 3D cube on desktop, at the end of the editor on phones
   const actions = (wide: boolean) => (
@@ -188,12 +216,11 @@ export default function InputScreen({ editor, mirrored, onChange, onMirroredChan
           ))}
         </div>
 
-        {/* once the cube is complete, the button floats so it's always in reach */}
-        <div className={filled === 54 && !wide ? "sticky z-30 bottom-[calc(4.25rem+env(safe-area-inset-bottom))]" : ""}>
+        {wide && (
           <button className="btn btn-primary w-full py-4 text-base" onClick={trySolve}>
             Solve my cube →
           </button>
-        </div>
+        )}
 
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
           <button className="text-muted hover:text-fg inline-flex items-center gap-1.5" onClick={randomize}>
@@ -217,27 +244,37 @@ export default function InputScreen({ editor, mirrored, onChange, onMirroredChan
     <div className="flex-1 w-full mx-auto max-w-6xl md:grid md:grid-cols-[1fr_440px] md:gap-6 md:px-5 md:pb-6">
       <div className="md:flex md:flex-col md:gap-4 md:sticky md:top-4 md:self-start">
         {/* 3D preview */}
-        <div className="relative h-[30vh] min-h-[220px] md:h-[min(52vh,520px)] md:min-h-[320px]">
+        <div className="relative h-[17vh] min-h-[132px] md:h-[min(52vh,520px)] md:min-h-[320px]">
           <CubeView ref={cube} state={editor} highlight={badSlots.size ? [...badSlots] : null} className="absolute inset-0" />
-          <div className="absolute left-4 bottom-3 text-[11px] text-muted pointer-events-none">Drag to look around</div>
+          <div className="hidden md:block absolute left-4 bottom-3 text-[11px] text-muted pointer-events-none">Drag to look around</div>
           <div className="absolute right-4 bottom-3 text-[11px] font-mono text-muted pointer-events-none">{filled}/54</div>
         </div>
         <div className="hidden md:flex flex-col gap-4 glass rounded-3xl p-5">{actions(true)}</div>
       </div>
 
       {/* editor panel */}
-      <div className="glass md:rounded-3xl rounded-t-3xl px-4 pt-4 pb-[calc(5.5rem+env(safe-area-inset-bottom))] md:p-5 flex flex-col gap-4">
-        <div>
-          <h1 className="font-[family-name:var(--font-display)] text-xl font-bold">Enter your cube</h1>
-          <p className="text-sm text-muted mt-0.5">Scan it with your camera, or copy each face by hand: pick a colour, then tap or drag over the squares.</p>
+      <div className="glass md:rounded-3xl rounded-t-3xl px-4 pt-4 pb-[calc(12rem+env(safe-area-inset-bottom))] md:p-5 flex flex-col gap-3 md:gap-4">
+        <div className="flex items-center justify-between gap-3 md:block">
+          <div>
+            <h1 className="font-[family-name:var(--font-display)] text-xl font-bold whitespace-nowrap">Enter your cube</h1>
+            <p className="hidden md:block text-sm text-muted mt-0.5">Scan it with your camera, or copy each face by hand: pick a colour, then tap or drag over the squares.</p>
+          </div>
+          {/* .btn sets its own display, so the show/hide classes go on a wrapper */}
+          <div className="md:hidden shrink-0">
+            <button onClick={() => setScanOpen(true)} className="btn px-3.5 h-11 text-[13px] whitespace-nowrap bg-gradient-to-r from-cube-b/30 to-cube-g/25 ring-1 ring-white/15">
+              <Icon.Camera width={18} height={18} /> Scan with camera
+            </button>
+          </div>
         </div>
 
-        <button
-          onClick={() => setScanOpen(true)}
-          className="btn w-full py-3.5 text-[15px] bg-gradient-to-r from-cube-b/30 to-cube-g/25 ring-1 ring-white/15 hover:ring-white/30"
-        >
-          <Icon.Camera width={20} height={20} /> Scan with camera
-        </button>
+        <div className="hidden md:block">
+          <button
+            onClick={() => setScanOpen(true)}
+            className="btn w-full py-3.5 text-[15px] bg-gradient-to-r from-cube-b/30 to-cube-g/25 ring-1 ring-white/15 hover:ring-white/30"
+          >
+            <Icon.Camera width={20} height={20} /> Scan with camera
+          </button>
+        </div>
 
         {uncertain.size > 0 && (
           <p className="fade-up -mt-1 text-xs rounded-xl bg-white/5 ring-1 ring-white/10 p-2.5">
@@ -280,12 +317,25 @@ export default function InputScreen({ editor, mirrored, onChange, onMirroredChan
         </div>
 
         {/* hold instruction */}
-        <div key={face} className="fade-up rounded-2xl bg-black/30 ring-1 ring-white/8 p-3 text-sm flex gap-3 items-center">
-          <span className="w-8 h-8 rounded-lg shrink-0 ring-1 ring-white/20" style={{ background: COLOR_HEX[center(face) as ColorId] }} />
-          <p>
+        <div key={face} className="fade-up rounded-2xl bg-black/30 ring-1 ring-white/8 p-2.5 md:p-3 text-[13px] md:text-sm flex gap-3 items-center">
+          <span className="w-7 h-7 md:w-8 md:h-8 rounded-lg shrink-0 ring-1 ring-white/20" style={{ background: COLOR_HEX[center(face) as ColorId] }} />
+          <p className="flex-1 leading-snug">
             Hold <b>{cname(center(face))}</b> centre facing you, with <b>{cname(center(nb.top))}</b> centre on top.
           </p>
+          <span className="shrink-0 text-right text-[11px] text-muted leading-tight">
+            Face {faceIdx + 1} of 6
+            <span className={`block font-semibold ${leftOnFace ? "text-fg" : "text-[#5ee39a]"}`}>{leftOnFace ? `${leftOnFace} left` : "Done"}</span>
+          </span>
         </div>
+
+        {issues && (
+          <div className="fade-up rounded-2xl bg-[#ff3b5c]/10 ring-1 ring-[#ff3b5c]/40 p-3 text-sm space-y-1" role="alert">
+            {issues.slice(0, 3).map((i, k) => (
+              <p key={k}>⚠️ {i.message}</p>
+            ))}
+            {issues.some((i) => i.slots.length) && <p className="text-xs text-muted">The problem stickers are outlined in red.</p>}
+          </div>
+        )}
 
         {/* the grid with neighbour hints */}
         <div className="flex justify-center">
@@ -321,7 +371,7 @@ export default function InputScreen({ editor, mirrored, onChange, onMirroredChan
                     data-slot={slot}
                     role="button"
                     aria-label={isCenter ? `Centre, ${cname(v)}` : `Sticker ${cell + 1}, ${v === EMPTY ? "empty" : cname(v)}`}
-                    className={`w-[clamp(56px,19vw,78px)] aspect-square rounded-xl flex items-center justify-center transition-[background,transform] duration-150 ${
+                    className={`w-[clamp(54px,17vw,78px)] aspect-square rounded-xl flex items-center justify-center transition-[background,transform] duration-150 ${
                       isCenter ? "cursor-default" : "cursor-pointer active:scale-95"
                     } ${badSlots.has(slot) ? "error-ring" : uncertain.has(slot) ? "outline-2 outline-dashed outline-white outline-offset-2" : ""}`}
                     style={{
@@ -344,36 +394,9 @@ export default function InputScreen({ editor, mirrored, onChange, onMirroredChan
           </div>
         </div>
 
-        {/* palette */}
-        <div className="grid grid-cols-6 gap-2">
-          {COLOR_IDS.map((c) => (
-            <button
-              key={c}
-              onClick={() => setBrush(c)}
-              className={`relative rounded-xl aspect-square flex items-end justify-center pb-1 transition ${brush === c ? "ring-[3px] ring-white scale-105" : "ring-1 ring-white/15 hover:scale-105"}`}
-              style={{ background: COLOR_HEX[c] }}
-              aria-label={`Paint ${cname(c)}`}
-              aria-pressed={brush === c}
-            >
-              <span
-                className={`text-[10px] font-mono font-semibold rounded px-1 ${counts[c] > 9 ? "bg-[#ff3b5c] text-white" : "bg-black/45 text-white"}`}
-              >
-                {counts[c]}/9
-              </span>
-            </button>
-          ))}
-        </div>
-
-        {issues && (
-          <div className="fade-up rounded-2xl bg-[#ff3b5c]/10 ring-1 ring-[#ff3b5c]/40 p-3 text-sm space-y-1" role="alert">
-            {issues.slice(0, 3).map((i, k) => (
-              <p key={k}>⚠️ {i.message}</p>
-            ))}
-            {issues.some((i) => i.slots.length) && <p className="text-xs text-muted">The problem stickers are outlined in red.</p>}
-          </div>
-        )}
-
-        <div className="flex gap-2">
+        {/* palette + face buttons: in the panel on desktop, in the bottom dock on phones */}
+        <div className="hidden md:block">{palette(false)}</div>
+        <div className="hidden md:flex gap-2">
           <button className="btn btn-ghost px-3 py-3 flex-1 text-sm" onClick={() => setFace(ORDER[(faceIdx + 5) % 6])}>
             <Icon.Prev width={16} height={16} /> Prev face
           </button>
@@ -383,6 +406,25 @@ export default function InputScreen({ editor, mirrored, onChange, onMirroredChan
         </div>
 
         <div className="md:hidden flex flex-col gap-4">{actions(false)}</div>
+      </div>
+
+      {/* phone dock: colours and the next action stay within thumb reach while painting */}
+      <div className="md:hidden fixed inset-x-0 z-30 bottom-[calc(3.35rem+env(safe-area-inset-bottom))] border-t border-white/10 bg-bg/90 backdrop-blur-xl px-3 pt-2 pb-3 flex flex-col gap-2">
+        {palette(true)}
+        <div className="flex gap-2">
+          <button className="btn btn-ghost w-12 h-11 shrink-0" onClick={() => setFace(ORDER[(faceIdx + 5) % 6])} aria-label="Previous face">
+            <Icon.Prev width={18} height={18} />
+          </button>
+          {filled === 54 ? (
+            <button className="btn btn-primary flex-1 h-11 text-base" onClick={trySolve}>
+              Solve my cube →
+            </button>
+          ) : (
+            <button className={`btn flex-1 h-11 text-sm ${leftOnFace === 0 ? "btn-primary" : "btn-ghost"}`} onClick={nextFace}>
+              {leftOnFace === 0 ? "Next face" : `Next face · ${54 - filled} stickers to go`} <Icon.Next width={16} height={16} />
+            </button>
+          )}
+        </div>
       </div>
 
       {scanOpen && (
