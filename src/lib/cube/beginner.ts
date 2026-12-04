@@ -6,9 +6,13 @@
  * rotate the cube in their hands, so every algorithm is always performed from
  * the same, familiar viewpoint.
  */
-import { algsInGroup, type AlgGroup, type Algorithm } from "./algorithms";
+import { algsInGroup, f2lSolution, type AlgGroup, type Algorithm } from "./algorithms";
+import { describeF2L, describeOLL, describePLLSignals } from "./cases";
 import {
   COLOR_NAMES,
+  FACE_NORMAL,
+  slotAt,
+  posEq,
   CubeState,
   FACES,
   Face,
@@ -36,7 +40,7 @@ export interface SolveStep {
   /** what to highlight on the 3D cube: pieces by their colours, or the whole top layer */
   focus?: { pieces?: number[][]; topLayer?: boolean };
   /** show a top-down last-layer diagram of the cube before this step */
-  diagram?: "oll" | "pll";
+  diagram?: "oll" | "pll" | "f2l";
   /** recognition hint for the case this step solves */
   recognize?: string;
 }
@@ -49,7 +53,7 @@ export interface SolveStage {
   steps: SolveStep[];
 }
 
-export type Method = "beginner" | "intermediate";
+export type Method = "beginner" | "intermediate" | "advanced";
 
 export interface Solution {
   method: Method;
@@ -140,6 +144,55 @@ function solveTracked(start: number[], targets: number[], maxDepth = 12): string
     if (dfs(start, 0, bound, -1)) return path.map((m) => FACE_TURNS[m]);
   }
   return null;
+}
+
+/* ------------------------------------------------------------------------ */
+/* Optimal cross (advanced): a distance table over all 4 cross edges        */
+/* ------------------------------------------------------------------------ */
+
+const EDGE_STICKERS = SLOTS.filter((sl) => sl.pos.filter((p) => p !== 0).length === 2).map((sl) => sl.index);
+const EDGE_INDEX = new Int8Array(54).fill(-1);
+EDGE_STICKERS.forEach((slot, i) => (EDGE_INDEX[slot] = i));
+/** bottom stickers of the DF, DR, DB, DL edges (same order as crossEdges) */
+const CROSS_HOME = (["F", "R", "B", "L"] as const).map((f) => {
+  const n = FACE_NORMAL[f];
+  return slotAt([n[0], -1, n[2]], [0, -1, 0]);
+});
+const crossKey = (st: number[]) => ((EDGE_INDEX[st[0]] * 24 + EDGE_INDEX[st[1]]) * 24 + EDGE_INDEX[st[2]]) * 24 + EDGE_INDEX[st[3]];
+let crossTable: Int8Array | null = null;
+function crossDistances(): Int8Array {
+  if (crossTable) return crossTable;
+  const t = new Int8Array(24 ** 4).fill(-1);
+  t[crossKey(CROSS_HOME)] = 0;
+  let frontier = [CROSS_HOME];
+  for (let d = 0; frontier.length; d++) {
+    const next: number[][] = [];
+    for (const st of frontier)
+      for (const p of PERMS) {
+        const n = st.map((x) => p[x]);
+        const k = crossKey(n);
+        if (t[k] < 0) {
+          t[k] = d + 1;
+          next.push(n);
+        }
+      }
+    frontier = next;
+  }
+  return (crossTable = t);
+}
+
+/** Fewest face turns that solve all four cross edges at once (never more than 8). */
+function optimalCross(start: number[]): string[] {
+  const t = crossDistances();
+  const out: string[] = [];
+  let cur = start;
+  while (t[crossKey(cur)] > 0) {
+    const d = t[crossKey(cur)];
+    const m = PERMS.findIndex((p) => t[crossKey(cur.map((x) => p[x]))] === d - 1);
+    cur = cur.map((x) => PERMS[m][x]);
+    out.push(FACE_TURNS[m]);
+  }
+  return out;
 }
 
 /* ------------------------------------------------------------------------ */
@@ -278,6 +331,8 @@ export function solve(input: CubeState, method: Method = "beginner"): Solution {
   const W = centerColor(s, "D");
   const Yc = centerColor(s, "U");
 
+  if (method === "advanced") cfop();
+  else {
   /* 1. White cross ------------------------------------------------------- */
   stage(
     "cross",
@@ -620,6 +675,7 @@ export function solve(input: CubeState, method: Method = "beginner"): Solution {
   }
 
   }
+  }
 
   if (!isSolved(s)) throw new Error("Solver did not reach a solved cube");
 
@@ -745,5 +801,144 @@ export function solve(input: CubeState, method: Method = "beginner"): Solution {
       "Find a fully solved side and hold it at the back: the other edges cycle one way (Ua) or the other (Ub). No solved side → H-perm (opposite swaps) or Z-perm (neighbour swaps).",
     );
     run(macroSearch(s, [...auf, ...algMacros("pll-edges")], isSolved, 3), "pll", "PLL edges");
+  }
+
+  /** Advanced: CFOP — optimal cross, F2L pairs, full OLL, full PLL. */
+  function cfop() {
+    const w = cname(W);
+    const yl = cname(Yc);
+
+    stage(
+      "cross",
+      `${cap(w)} cross`,
+      `Make a ${w} plus sign on the bottom, in as few moves as possible.`,
+      `Think of the cross as the floor of a house: everything else is built on top of it. Fast cubers plan the whole floor in their head before they make a single turn. The computer found the shortest way for your cube. Watch where each ${w} edge travels and see if you could have spotted it yourself.`,
+    );
+    {
+      const edges = crossEdges(s);
+      const sol = optimalCross(edges.map((e) => locateSticker(s, W, e)));
+      if (!sol.length) current!.steps.push({ title: "Cross already solved", detail: "Lucky you: the cross is already done!", moves: [], kind: "intuitive" });
+      else
+        push({
+          title: `The whole cross in ${sol.length} move${sol.length > 1 ? "s" : ""}`,
+          detail: `All four ${w} edges go to the bottom at the same time, each one under the centre with the same colour. That is the shortest possible way for this cube.`,
+          moves: sol,
+          kind: "intuitive",
+          focus: { pieces: edges },
+        });
+    }
+
+    stage(
+      "f2l",
+      "F2L · First two layers",
+      "Fill the 4 gaps around the cross, one corner + edge pair at a time.",
+      `Every ${w} corner has a best-friend edge with the same two side colours. Instead of putting them in one by one, find the two friends, bring them together on top so they click side by side, then slide them home together in one go. Do that 4 times and the bottom two layers are done. We always work at the front-right, so your right hand does most of the turning.`,
+    );
+    let guard = 0;
+    for (let pairNo = 1; pairNo <= 4; pairNo++) {
+      if (++guard > 12) throw new Error("F2L did not finish");
+      // try every slot: turn the cube so it's at the front-right and look the case up
+      let best: { rot: string; sol: string[] } | null = null;
+      let stuck: string | null = null;
+      for (const rot of Y_ROT) {
+        const t = applyMoves(s, moves(rot));
+        const info = describeF2L(t);
+        if (pieceSolved(t, info.corner) && pieceSolved(t, info.edge)) continue;
+        const found = f2lSolution(info.cornerSlot, info.edgeSlot);
+        if (found) {
+          const sol = parseAlg(found);
+          const cost = sol.length + (rot ? 1 : 0);
+          if (!best || cost < best.sol.length + (best.rot ? 1 : 0)) best = { rot, sol };
+        } else if (stuck === null) stuck = rot;
+      }
+      if (!best && stuck === null) break; // all four pairs are already in
+      if (!best) {
+        // every unsolved pair has a piece trapped in another slot: pop one out
+        for (const rot of Y_ROT) {
+          const t = applyMoves(s, moves(rot));
+          const cs = SLOTS.filter((sl) => posEq(sl.pos, [1, -1, 1])).map((sl) => t[sl.index]);
+          const es = SLOTS.filter((sl) => posEq(sl.pos, [1, 0, 1])).map((sl) => t[sl.index]);
+          const own = describeF2L(t);
+          // only a slot holding a piece from a *different* pair has something stuck in it
+          const foreignCorner = cs.includes(W) && !own.corner.every((c) => cs.includes(c));
+          const foreignEdge = !es.includes(Yc) && !own.edge.every((c) => es.includes(c));
+          if (!foreignCorner && !foreignEdge) continue;
+          if (rot) push({ title: "Turn the cube", detail: "Turn the whole cube so the slot with the stuck piece is at the front-right.", moves: moves(rot), kind: "setup" });
+          push({
+            title: "Pop out the stuck piece",
+            detail: `A piece we need is stuck in the wrong slot, like a toy put in the wrong box. R U R' lifts it up to the top without breaking anything else.`,
+            moves: moves("R U R'"),
+            kind: "setup",
+          });
+          break;
+        }
+        pairNo--;
+        continue;
+      }
+      if (best.rot) {
+        const t = applyMoves(s, moves(best.rot));
+        const info = describeF2L(t);
+        push({
+          title: "Turn the cube",
+          detail: `Turn the whole cube (${best.rot}) so the ${piece(info.edge)} gap is at the front-right. That's where we always work.`,
+          moves: moves(best.rot),
+          kind: "setup",
+        });
+      }
+      const info = describeF2L(s);
+      push({
+        title: `Pair ${pairNo} of 4: ${piece(info.edge)}`,
+        detail: `Watch the two friends: first they meet on top and click together, then they drop into the gap as one block.`,
+        recognize: info.text,
+        moves: best.sol,
+        kind: "intuitive",
+        focus: { pieces: [info.corner, info.edge] },
+        diagram: "f2l",
+      });
+    }
+
+    const auf = ["U", "U2", "U'"].map((m): Macro => ({ moves: [m], group: "u" }));
+    const algMacros = (group: AlgGroup) => algsInGroup(group).map((a): Macro => ({ moves: parseAlg(a.moves), group: "alg", alg: a }));
+    const runLL = (path: Macro[] | null, diagram: "oll" | "pll", what: string) => {
+      if (!path) throw new Error(`${what} failed`);
+      for (const m of path) {
+        if (m.group !== "alg") {
+          push({ title: "Line up the case", detail: "Turn the top layer so your cube matches the picture.", moves: m.moves, kind: "setup", focus: { topLayer: true } });
+          continue;
+        }
+        push({
+          title: m.alg!.name,
+          detail: m.alg!.family ? `Family: ${m.alg!.family}.` : "",
+          recognize: diagram === "oll" ? describeOLL(s) : `${describePLLSignals(s)} This is the ${m.alg!.name}.`,
+          moves: m.moves,
+          algorithm: m.alg!.name,
+          kind: "algorithm",
+          focus: { topLayer: true },
+          diagram,
+        });
+      }
+    };
+
+    stage(
+      "oll",
+      `OLL · ${cap(yl)} top`,
+      `Make the whole top ${yl} with just one algorithm.`,
+      `OLL stands for "Orient the Last Layer". Orient is a fancy word for "turn each piece so ${yl} points up". There are 57 different patterns the top can show, and each one has its own move recipe. First look at the shape the ${yl} makes on top (a dot, a line, an L or a cross), then look at the corners to find your exact case.`,
+    );
+    runLL(macroSearch(s, [...auf, ...algMacros("oll")], (t) => [0, 1, 2, 3, 5, 6, 7, 8].every((i) => t[i] === t[4]), 2), "oll", "OLL");
+    if (!current!.steps.length) current!.steps.push({ title: "OLL skip!", detail: `The top is already all ${yl}. That only happens about once in 216 solves!`, moves: [], kind: "auf" });
+
+    stage(
+      "pll",
+      "PLL · Finish!",
+      "Move the top pieces to their homes with one algorithm.",
+      `PLL stands for "Permute the Last Layer". Permute just means "swap around". The top is all ${yl} now, but some pieces are in the wrong rooms. Look at the side stickers of the top layer: "headlights" are two matching corners on one side, and a "bar" is three matching stickers in a row. Spotting them tells you which of the 21 cases you have.`,
+    );
+    const pll = macroSearch(s, [...auf, ...algMacros("pll")], isSolved, 3);
+    if (!pll) throw new Error("PLL failed");
+    const last = pll[pll.length - 1];
+    runLL(last && last.group === "u" ? pll.slice(0, -1) : pll, "pll", "PLL");
+    if (last && last.group === "u") push({ title: "Last turn!", detail: "Turn the top layer to line it up, and you're done!", moves: last.moves, kind: "auf" });
+    if (!current!.steps.length) current!.steps.push({ title: "PLL skip!", detail: "Everything is already home. Lucky!", moves: [], kind: "auf" });
   }
 }

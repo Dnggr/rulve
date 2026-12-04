@@ -16,7 +16,7 @@ describe("algorithm library", () => {
   });
 
   it("last-layer algorithms keep the first two layers", () => {
-    for (const a of ALGORITHMS.filter((x) => x.group !== "beginner" || x.id === "yellow-cross" || x.id === "yellow-edges" || x.id === "corner-cycle")) {
+    for (const a of ALGORITHMS.filter((x) => (x.group !== "beginner" && x.group !== "f2l") || x.id === "yellow-cross" || x.id === "yellow-edges" || x.id === "corner-cycle")) {
       expect(f2lIntact(caseOf(a.moves)), a.name).toBe(true);
     }
   });

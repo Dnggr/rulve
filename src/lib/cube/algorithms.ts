@@ -3,7 +3,12 @@
  * Every last-layer algorithm keeps the first two layers intact (checked in tests).
  */
 
-export type AlgGroup = "beginner" | "oll-edges" | "oll-corners" | "pll-corners" | "pll-edges";
+import { describeF2L, describeOLL, describePLLEffect, describePLLSignals, F2L_FAMILIES } from "./cases";
+import { F2L_TABLE } from "./f2l-table";
+import { applyMoves, invertAlg, movePerm, parseAlg, solvedState } from "./model";
+
+export type AlgGroup = "beginner" | "oll-edges" | "oll-corners" | "pll-corners" | "pll-edges" | "f2l" | "oll" | "pll";
+export type Level = "Beginner" | "Intermediate" | "Advanced";
 
 export interface Algorithm {
   id: string;
@@ -14,9 +19,11 @@ export interface Algorithm {
   recognize: string;
   /** a short memory / finger-trick hint */
   tip?: string;
+  /** sub-group inside a big set (OLL shape, F2L family, PLL type) */
+  family?: string;
 }
 
-export const GROUPS: { id: AlgGroup; title: string; level: "Beginner" | "Intermediate"; about: string }[] = [
+export const GROUPS: { id: AlgGroup; title: string; level: Level; about: string }[] = [
   { id: "beginner", title: "Beginner method", level: "Beginner", about: "The six algorithms of the layer-by-layer method." },
   {
     id: "oll-edges",
@@ -41,6 +48,25 @@ export const GROUPS: { id: AlgGroup; title: string; level: "Beginner" | "Interme
     title: "PLL, step 2: edges",
     level: "Intermediate",
     about: "Cycle or swap the edges to finish the cube.",
+  },
+  {
+    id: "f2l",
+    title: "F2L: corner + edge pairs",
+    level: "Advanced",
+    about:
+      "All 41 ways a corner and its edge can sit, each with the shortest fix. Don't learn these like a list: watch how the two pieces meet on top and slide home together. Once you get the idea, you can work them out yourself.",
+  },
+  {
+    id: "oll",
+    title: "Full OLL: the whole top yellow in one go",
+    level: "Advanced",
+    about: "57 cases, sorted by the yellow shape you see on top. Learn one family at a time. Most people start with the cross shapes.",
+  },
+  {
+    id: "pll",
+    title: "Full PLL: finish in one go",
+    level: "Advanced",
+    about: "21 cases. Tell them apart by looking at the sides of the top layer for headlights and bars.",
   },
 ];
 
@@ -78,5 +104,141 @@ export const ALGORITHMS: Algorithm[] = [
   { id: "z-perm", name: "Z-perm", moves: "M' U M2 U M2 U M' U2 M2 U'", group: "pll-edges", recognize: "No side solved; edges swap in two neighbouring pairs. Hold it so the swaps are front↔left and back↔right.", tip: "Like H-perm, with M' at the start and middle." },
 ];
 
-export const algById = (id: string) => ALGORITHMS.find((a) => a.id === id)!;
+/* ------------------------------------------------------------------------ */
+/* Advanced: full OLL, full PLL and the 41 F2L cases                       */
+/* ------------------------------------------------------------------------ */
+
+const SOLVED = solvedState();
+const caseState = (moves: string) => applyMoves(SOLVED, invertAlg(parseAlg(moves)));
+
+// Standard numbering. Verified in tests: each keeps F2L, and together they
+// solve every top pattern with exactly one algorithm.
+const OLL_ALGS: string[] = [
+  "R U2 R2 F R F' U2 R' F R F'", "F R U R' U' F' f R U R' U' f'", "f R U R' U' f' U' F R U R' U' F'", "f R U R' U' f' U F R U R' U' F'",
+  "r' U2 R U R' U r", "r U2 R' U' R U' r'", "r U R' U R U2 r'", "l' U' L U' L' U2 l", "R U R' U' R' F R2 U R' U' F'",
+  "R U R' U R' F R F' R U2 R'", "r U R' U R' F R F' R U2 r'", "M' R' U' R U' R' U2 R U' R r'", "F U R U' R2 F' R U R U' R'",
+  "R' F R U R' F' R F U' F'", "r' U' r R' U' R U r' U r", "r U r' R U R' U' r U' r'", "R U R' U R' F R F' U2 R' F R F'",
+  "r U R' U R U2 r2 U' R U' R' U2 r", "M U R U R' U' M' R' F R F'", "r U R' U' M2 U R U' R' U' M'", "R U2 R' U' R U R' U' R U' R'",
+  "R U2 R2 U' R2 U' R2 U2 R", "R2 D' R U2 R' D R U2 R", "r U R' U' r' F R F'", "F' r U R' U' r' F R", "R U2 R' U' R U' R'",
+  "R U R' U R U2 R'", "r U R' U' r' R U R U' R'", "R U R' U' R U' R' F' U' F R U R'", "F R' F R2 U' R' U' R U R' F2",
+  "R' U' F U R U' R' F' R", "L U F' U' L' U L F L'", "R U R' U' R' F R F'", "R U R2 U' R' F R U R U' F'", "R U2 R2 F R F' R U2 R'",
+  "L' U' L U' L' U L U L F' L' F", "F R' F' R U R U' R'", "R U R' U R U' R' U' R' F R F'", "L F' L' U' L U F U' L'",
+  "R' F R U R' U' F' U R", "R U R' U R U2 R' F R U R' U' F'", "R' U' R U' R' U2 R F R U R' U' F'", "F' U' L' U L F",
+  "F U R U' R' F'", "F R U R' U' F'", "R' U' R' F R F' U R", "R' U' R' F R F' R' F R F' U R", "F R U R' U' R U R' U' F'",
+  "r U' r2 U r2 U r2 U' r", "r' U r2 U' r2 U' r2 U r'", "F U R U' R' U R U' R' F'", "R U R' U R U' B U' B' R'",
+  "l' U2 L U L' U' L U L' U l", "r U2 R' U' R U R' U' R U' r'", "R' F R U R U' R2 F' R2 U' R' U R U R'",
+  "r' U' r U' R' U R U' R' U R r' U r", "R U R' U' M' U R U' r'",
+];
+const OLL_FAMILY: [string, number[], string?][] = [
+  ["Cross shapes", [21, 22, 23, 24, 25, 26, 27]],
+  ["Corners done", [28, 57]],
+  ["Lines", [51, 52, 55, 56]],
+  ["T shapes", [33, 45]],
+  ["P shapes", [31, 32, 43, 44]],
+  ["C shapes", [34, 46]],
+  ["L shapes", [47, 48, 49, 50, 53, 54]],
+  ["W shapes", [36, 38]],
+  ["Fish", [9, 10, 35, 37]],
+  ["Squares", [5, 6]],
+  ["Small lightning bolts", [7, 8, 11, 12]],
+  ["Big lightning bolts", [39, 40]],
+  ["Knight moves", [13, 14, 15, 16]],
+  ["Awkward shapes", [29, 30, 41, 42]],
+  ["Dots", [1, 2, 3, 4, 17, 18, 19, 20]],
+];
+const OLL_NICKNAME: Record<number, string> = { 21: "H", 22: "Pi", 23: "Headlights", 24: "Chameleon", 25: "Bowtie", 26: "Anti-Sune", 27: "Sune", 33: "Shoelace", 45: "T", 44: "P" };
+for (const [family, nums] of OLL_FAMILY)
+  for (const n of nums) {
+    const moves = OLL_ALGS[n - 1];
+    ALGORITHMS.push({
+      id: `oll-${n}`,
+      name: `OLL ${n}${OLL_NICKNAME[n] ? ` · ${OLL_NICKNAME[n]}` : ""}`,
+      moves,
+      group: "oll",
+      family,
+      recognize: describeOLL(caseState(moves)),
+    });
+  }
+
+const PLL_ALGS: [string, string, string][] = [
+  ["Ua", "R U' R U R U R U' R' U' R2", "Edges only"],
+  ["Ub", "R2 U R U R' U' R' U' R' U R'", "Edges only"],
+  ["H", "M2 U M2 U2 M2 U M2", "Edges only"],
+  ["Z", "M' U M2 U M2 U M' U2 M2 U'", "Edges only"],
+  ["Aa", "x R' U R' D2 R U' R' D2 R2 x'", "Corners only"],
+  ["Ab", "x R2 D2 R U R' D2 R U' R x'", "Corners only"],
+  ["E", "x' R U' R' D R U R' D' R U R' D R U' R' D' x", "Corners only"],
+  ["T", "R U R' U' R' F R2 U' R' U' R U R' F'", "Swap two neighbouring corners"],
+  ["F", "R' U' F' R U R' U' R' F R2 U' R' U' R U R' U R", "Swap two neighbouring corners"],
+  ["Ja", "x R2 F R F' R U2 r' U r U2 x'", "Swap two neighbouring corners"],
+  ["Jb", "R U R' F' R U R' U' R' F R2 U' R'", "Swap two neighbouring corners"],
+  ["Ra", "R U' R' U' R U R D R' U' R D' R' U2 R'", "Swap two neighbouring corners"],
+  ["Rb", "R2 F R U R U' R' F' R U2 R' U2 R", "Swap two neighbouring corners"],
+  ["Y", "F R U' R' U' R U R' F' R U R' U' R' F R F'", "Swap two corners across"],
+  ["V", "R U' R U R' D R D' R U' D R2 U R2 D' R2", "Swap two corners across"],
+  ["Na", "R U R' U R U R' F' R U R' U' R' F R2 U' R' U2 R U' R'", "Swap two corners across"],
+  ["Nb", "R' U R U' R' F' U' F R U R' F R' F' R U' R", "Swap two corners across"],
+  ["Ga", "R2 U R' U R' U' R U' R2 U' D R' U R D'", "G perms (everything moves in circles)"],
+  ["Gb", "R' U' R U D' R2 U R' U R U' R U' R2 D", "G perms (everything moves in circles)"],
+  ["Gc", "R2 U' R U' R U R' U R2 U D' R U' R' D", "G perms (everything moves in circles)"],
+  ["Gd", "R U R' U' D R2 U' R U' R' U R' U R2 D'", "G perms (everything moves in circles)"],
+];
+for (const [n, moves, family] of PLL_ALGS) {
+  const c = caseState(moves);
+  ALGORITHMS.push({
+    id: `pll-${n.toLowerCase()}`,
+    name: `${n}-perm`,
+    moves,
+    group: "pll",
+    family,
+    recognize: `${describePLLSignals(c)} ${describePLLEffect(c)}`,
+  });
+}
+
+/**
+ * The 41 F2L cases: positions of the front-right pair, counting two positions
+ * as the same case when a top-layer turn takes one to the other.
+ */
+const U_PERM = movePerm("U");
+const F2L_SOLUTIONS = new Map(F2L_TABLE.map(([c, e, m]) => [`${c},${e}`, m]));
+const F2L_ORDER = ["both-top", "corner-slot", "edge-slot", "both-slot"] as const;
+{
+  const seen = new Set<string>();
+  const cases: { moves: string; family: (typeof F2L_ORDER)[number]; text: string }[] = [];
+  for (const [c0, e0] of F2L_TABLE) {
+    if (seen.has(`${c0},${e0}`)) continue;
+    // all top-layer turns of this case (pieces in the slot don't move)
+    const variants: string[] = [];
+    let c = c0;
+    let e = e0;
+    for (let i = 0; i < 4; i++) {
+      variants.push(`${c},${e}`);
+      c = c < 9 || [9, 10, 11, 18, 19, 20, 36, 37, 38, 45, 46, 47].includes(c) ? U_PERM[c] : c;
+      e = e < 9 || [9, 10, 11, 18, 19, 20, 36, 37, 38, 45, 46, 47].includes(e) ? U_PERM[e] : e;
+    }
+    variants.forEach((v) => seen.add(v));
+    // the representative: shortest solution, preferring one that doesn't start with a U turn
+    const best = [...new Set(variants)]
+      .map((v) => F2L_SOLUTIONS.get(v)!)
+      .sort((a, b) => a.split(" ").length + (a.startsWith("U") ? 0.5 : 0) - (b.split(" ").length + (b.startsWith("U") ? 0.5 : 0)))[0];
+    const info = describeF2L(caseState(best));
+    cases.push({ moves: best, family: info.family, text: info.text });
+  }
+  cases.sort((a, b) => F2L_ORDER.indexOf(a.family) - F2L_ORDER.indexOf(b.family) || a.moves.split(" ").length - b.moves.split(" ").length);
+  cases.forEach((k, i) =>
+    ALGORITHMS.push({
+      id: `f2l-${i + 1}`,
+      name: `F2L case ${i + 1}`,
+      moves: k.moves,
+      group: "f2l",
+      family: F2L_FAMILIES[k.family].title,
+      recognize: k.text,
+    }),
+  );
+}
+
+/** Shortest R/U/F solution for the front-right pair, if both pieces are on top or in the slot. */
+export const f2lSolution = (cornerSlot: number, edgeSlot: number) => F2L_SOLUTIONS.get(`${cornerSlot},${edgeSlot}`);
+
+export const algById =(id: string) => ALGORITHMS.find((a) => a.id === id)!;
 export const algsInGroup = (g: AlgGroup) => ALGORITHMS.filter((a) => a.group === g);

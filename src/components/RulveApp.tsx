@@ -42,7 +42,7 @@ export default function RulveApp() {
     /* eslint-disable react-hooks/set-state-in-effect -- one-time hydration from localStorage */
     if (saved) {
       setMirrored(saved.mirrored);
-      if (saved.method === "beginner" || saved.method === "intermediate") setMethod(saved.method);
+      if (saved.method === "beginner" || saved.method === "intermediate" || saved.method === "advanced") setMethod(saved.method);
       setEditor(Uint8Array.from(saved.editor, Number));
     }
     if (window.location.hash === "#demo") {
@@ -79,12 +79,14 @@ export default function RulveApp() {
           </Link>
           <span
             className={`text-[11px] font-semibold rounded-full px-2.5 py-1 ring-1 ${
-              (solving?.solution.method ?? method) === "beginner"
-                ? "bg-cube-g/15 text-[#5ee39a] ring-cube-g/30"
-                : "bg-cube-y/15 text-cube-y ring-cube-y/30"
+              {
+                beginner: "bg-cube-g/15 text-[#5ee39a] ring-cube-g/30",
+                intermediate: "bg-cube-y/15 text-cube-y ring-cube-y/30",
+                advanced: "bg-cube-o/15 text-cube-o ring-cube-o/30",
+              }[solving?.solution.method ?? method]
             }`}
           >
-            {(solving?.solution.method ?? method) === "beginner" ? "Beginner" : "Intermediate"}
+            {{ beginner: "Beginner", intermediate: "Intermediate", advanced: "Advanced" }[solving?.solution.method ?? method]}
           </span>
         </div>
       </header>

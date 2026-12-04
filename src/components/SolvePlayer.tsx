@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import CubeView, { type CubeViewHandle } from "./CubeView";
 import { Confetti, HoldDiagram, Icon } from "./ui";
 import LastLayerDiagram from "./LastLayerDiagram";
+import F2LDiagram from "./F2LDiagram";
 import Link from "next/link";
 import { NOTATION_GUIDE, describeMove, isRotation } from "@/lib/cube/notation";
 import {
@@ -260,7 +261,9 @@ export default function SolvePlayer({ start, solution, onExit }: Props) {
                 <Link href="/algorithms" className="text-sm text-cube-y mt-1">
                   {solution.method === "beginner"
                     ? "Ready for more? Learn the 4-look last layer →"
-                    : "Practise the algorithms and recognition →"}
+                    : solution.method === "intermediate"
+                      ? "Ready for CFOP? Meet F2L, full OLL and PLL →"
+                      : "Practise the algorithms and recognition →"}
                 </Link>
               </div>
             </div>
@@ -292,10 +295,14 @@ export default function SolvePlayer({ start, solution, onExit }: Props) {
                   </div>
                   {step.diagram && (
                     <div className="mt-3 flex gap-3 items-center rounded-xl bg-white/[0.03] p-2.5">
-                      <LastLayerDiagram state={states[sStart]} mode={step.diagram} size={92} className="shrink-0" />
+                      {step.diagram === "f2l" ? (
+                        <F2LDiagram state={states[sStart]} pieces={step.focus?.pieces} size={92} className="shrink-0" />
+                      ) : (
+                        <LastLayerDiagram state={states[sStart]} mode={step.diagram} size={92} className="shrink-0" />
+                      )}
                       <div className="text-xs leading-relaxed">
                         <p className="text-[10px] uppercase tracking-wider text-muted mb-1">
-                          {step.diagram === "oll" ? "Top view · yellow stickers" : "Top view · side colours"}
+                          {step.diagram === "oll" ? "Top view · yellow stickers" : step.diagram === "pll" ? "Top view · side colours" : "Where the pair is"}
                         </p>
                         {step.recognize ?? "Match your cube's top to this picture before doing the moves."}
                       </div>

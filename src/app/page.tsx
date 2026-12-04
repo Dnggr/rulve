@@ -26,7 +26,7 @@ const steps = [
 const levels = [
   { name: "Beginner", sub: "Layer by layer · 7 stages · 6 algorithms", ready: true, color: "var(--cube-g)" },
   { name: "Intermediate", sub: "4-look last layer · 15 algorithms", ready: true, color: "var(--cube-y)" },
-  { name: "Advanced", sub: "Full CFOP · F2L, 57 OLL, 21 PLL", ready: false, color: "var(--cube-o)" },
+  { name: "Advanced", sub: "Full CFOP · 41 F2L cases, 57 OLL, 21 PLL", ready: true, color: "var(--cube-o)" },
   { name: "Master", sub: "Optimal ~20-move solutions · speed training", ready: false, color: "var(--cube-r)" },
 ];
 

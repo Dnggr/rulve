@@ -329,11 +329,12 @@ export default function InputScreen({ editor, mirrored, onChange, onMirroredChan
           </button>
         </div>
 
-        <div className="grid grid-cols-2 gap-1 rounded-2xl bg-black/30 p-1 ring-1 ring-white/8" role="radiogroup" aria-label="Solving method">
+        <div className="grid grid-cols-3 gap-1 rounded-2xl bg-black/30 p-1 ring-1 ring-white/8" role="radiogroup" aria-label="Solving method">
           {(
             [
-              { id: "beginner", name: "Beginner", sub: "7 stages · 6 algorithms" },
-              { id: "intermediate", name: "Intermediate", sub: "4-look last layer · 15 algs" },
+              { id: "beginner", name: "Beginner", sub: "Layer by layer" },
+              { id: "intermediate", name: "Intermediate", sub: "4-look last layer" },
+              { id: "advanced", name: "Advanced", sub: "Full CFOP" },
             ] as const
           ).map((m) => (
             <button

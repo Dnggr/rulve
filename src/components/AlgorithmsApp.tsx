@@ -1,24 +1,100 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import CubeView, { type CubeViewHandle } from "./CubeView";
 import LastLayerDiagram from "./LastLayerDiagram";
+import F2LDiagram from "./F2LDiagram";
 import { Icon, Logo } from "./ui";
-import { ALGORITHMS, GROUPS, algsInGroup, type AlgGroup, type Algorithm } from "@/lib/cube/algorithms";
+import { ALGORITHMS, GROUPS, algsInGroup, type AlgGroup, type Algorithm, type Level } from "@/lib/cube/algorithms";
 import { applyMoves, invertAlg, parseAlg, solvedState, type CubeState } from "@/lib/cube/model";
 import { describeMove, isRotation } from "@/lib/cube/notation";
 
 const SOLVED = solvedState();
 const caseOf = (a: Algorithm, pre: string[] = []): CubeState => applyMoves(SOLVED, [...pre, ...invertAlg(parseAlg(a.moves))]);
-const diagramFor = (g: AlgGroup): "oll" | "pll" | null =>
-  g === "oll-edges" || g === "oll-corners" ? "oll" : g === "pll-corners" || g === "pll-edges" ? "pll" : null;
+const diagramFor = (g: AlgGroup): "oll" | "pll" | "f2l" | null =>
+  g === "oll-edges" || g === "oll-corners" || g === "oll" ? "oll" : g === "pll-corners" || g === "pll-edges" || g === "pll" ? "pll" : g === "f2l" ? "f2l" : null;
+
+function CaseDiagram({ alg, size, pre }: { alg: Algorithm; size: number; pre?: string[] }) {
+  const d = diagramFor(alg.group);
+  const st = caseOf(alg, pre);
+  if (d === "f2l") return <F2LDiagram state={st} size={size} className="shrink-0" />;
+  if (d) return <LastLayerDiagram state={st} mode={d} size={size} className="shrink-0" />;
+  return (
+    <span className="shrink-0 rounded-xl bg-white/5 grid place-items-center font-mono text-xs text-muted" style={{ width: size, height: size }}>
+      {parseAlg(alg.moves).length} moves
+    </span>
+  );
+}
+
+const LEVELS: Level[] = ["Beginner", "Intermediate", "Advanced"];
+const LEVEL_STYLE: Record<Level, string> = {
+  Beginner: "bg-cube-g/20 text-[#5ee39a]",
+  Intermediate: "bg-cube-y/20 text-cube-y",
+  Advanced: "bg-cube-o/20 text-cube-o",
+};
+
+/** CFOP explained simply, the way you'd tell a 10-year-old. */
+const CFOP_STEPS = [
+  {
+    letter: "C",
+    name: "Cross",
+    picture: "Build the floor",
+    text: "Make a white plus sign on the bottom. It's like building the floor of a house before the walls. Fast cubers plan the whole floor in their head before they even start turning.",
+  },
+  {
+    letter: "F",
+    name: "F2L (First 2 Layers)",
+    picture: "Bring best friends home",
+    text: "Every white corner has a best-friend edge with the same two side colours. Find them, bring them together on top so they click side by side, then slide them home into their gap together. Do that 4 times and two layers are done!",
+  },
+  {
+    letter: "O",
+    name: "OLL (Orient Last Layer)",
+    picture: "Paint the roof yellow",
+    text: "Orient means 'turn to face the right way'. Turn the top pieces so every yellow sticker points up. The yellow shape you see on top (a dot, a line, an L or a cross) tells you which of the 57 recipes to use.",
+  },
+  {
+    letter: "P",
+    name: "PLL (Permute Last Layer)",
+    picture: "Everyone back to their room",
+    text: "Permute means 'swap around'. The top is all yellow, but some pieces are in the wrong rooms. Look at the sides for headlights (two matching corners) and bars (three in a row). They tell you which of the 21 recipes moves everyone home.",
+  },
+];
+
+function CfopExplainer() {
+  return (
+    <section className="mt-6 glass rounded-3xl p-4 md:p-5">
+      <h2 className="font-semibold text-lg">How CFOP works, in simple words</h2>
+      <p className="text-sm text-muted mt-1">
+        CFOP is the method most speedcubers use. It has four steps, one for each letter. Instead of solving one piece at a time, you solve bigger chunks at once.
+      </p>
+      <ol className="mt-4 grid gap-3 sm:grid-cols-2">
+        {CFOP_STEPS.map((c) => (
+          <li key={c.letter} className="rounded-2xl bg-white/[0.04] p-3.5 flex gap-3">
+            <span className="shrink-0 w-10 h-10 rounded-xl bg-cube-o/20 text-cube-o grid place-items-center font-[family-name:var(--font-display)] text-xl font-bold">{c.letter}</span>
+            <span>
+              <span className="block font-semibold">{c.name}</span>
+              <span className="block text-xs text-cube-o/90 font-semibold mt-0.5">{c.picture}</span>
+              <span className="block text-sm text-muted mt-1 leading-relaxed">{c.text}</span>
+            </span>
+          </li>
+        ))}
+      </ol>
+      <p className="text-xs text-muted mt-4 leading-relaxed">
+        <span className="text-fg font-semibold">Tip for learning:</span> you don&apos;t need all 78 last-layer algorithms on day one. Keep using the 4-look last layer from
+        Intermediate, and swap in a new full OLL or PLL each week. Start with F2L: it saves the most moves and it&apos;s all about understanding, not memorising.
+      </p>
+    </section>
+  );
+}
 
 const SPEEDS = [650, 380, 200];
 
 export default function AlgorithmsApp() {
   const cube = useRef<CubeViewHandle>(null);
   const [selected, setSelected] = useState<Algorithm>(() => ALGORITHMS.find((a) => a.id === "sune")!);
+  const [level, setLevel] = useState<Level>("Intermediate");
   const moves = useMemo(() => parseAlg(selected.moves), [selected]);
   const start = useMemo(() => caseOf(selected), [selected]);
   const [pos, setPos] = useState(0); // moves already played
@@ -132,48 +208,61 @@ export default function AlgorithmsApp() {
           <h1 className="font-[family-name:var(--font-display)] text-3xl font-bold mt-6 md:mt-2">Algorithms</h1>
           <p className="text-muted text-sm mt-1">Tap any algorithm to watch it solve its case. Yellow is on top, like in the solver.</p>
 
-          <Quiz />
+          <div className="mt-5 grid grid-cols-3 gap-1 rounded-2xl bg-black/30 p-1 ring-1 ring-white/8" role="tablist" aria-label="Level">
+            {LEVELS.map((l) => (
+              <button
+                key={l}
+                role="tab"
+                aria-selected={level === l}
+                onClick={() => setLevel(l)}
+                className={`rounded-xl py-2 text-sm font-semibold transition ${level === l ? "bg-white/12 ring-1 ring-white/25" : "text-muted hover:text-fg"}`}
+              >
+                {l}
+              </button>
+            ))}
+          </div>
 
-          {GROUPS.map((g) => (
-            <section key={g.id} className="mt-10">
-              <div className="flex items-center gap-2">
-                <span
-                  className={`text-[10px] uppercase tracking-wider font-bold rounded-md px-1.5 py-0.5 ${
-                    g.level === "Beginner" ? "bg-cube-g/20 text-[#5ee39a]" : "bg-cube-y/20 text-cube-y"
-                  }`}
-                >
-                  {g.level}
-                </span>
-                <h2 className="font-semibold text-lg">{g.title}</h2>
-              </div>
-              <p className="text-sm text-muted mt-1">{g.about}</p>
-              <div className="mt-4 grid gap-3 sm:grid-cols-2">
-                {algsInGroup(g.id).map((a) => {
-                  const d = diagramFor(a.group);
-                  const active = a.id === selected.id;
-                  return (
-                    <button
-                      key={a.id}
-                      onClick={() => select(a)}
-                      className={`text-left glass rounded-2xl p-3.5 flex gap-3 transition ${active ? "ring-2 ring-cube-y" : "hover:bg-white/8"}`}
-                    >
-                      {d ? (
-                        <LastLayerDiagram state={caseOf(a)} mode={d} size={78} className="shrink-0" />
-                      ) : (
-                        <span className="shrink-0 w-[78px] h-[78px] rounded-xl bg-white/5 grid place-items-center font-mono text-xs text-muted">{parseAlg(a.moves).length} moves</span>
-                      )}
-                      <span className="min-w-0">
-                        <span className="block font-semibold">{a.name}</span>
-                        <span className="block font-mono text-[12px] text-cube-y/90 mt-0.5 break-words">{a.moves}</span>
-                        <span className="block text-xs text-muted mt-1.5 leading-snug">{a.recognize}</span>
-                        {a.tip && <span className="block text-[11px] text-white/50 mt-1 italic">{a.tip}</span>}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            </section>
-          ))}
+          {level === "Advanced" && <CfopExplainer />}
+          {level !== "Beginner" && <Quiz key={level} level={level} />}
+
+          {GROUPS.filter((g) => g.level === level).map((g) => {
+            const algs = algsInGroup(g.id);
+            const families = [...new Set(algs.map((a) => a.family ?? ""))];
+            return (
+              <section key={g.id} className="mt-10">
+                <div className="flex items-center gap-2">
+                  <span className={`text-[10px] uppercase tracking-wider font-bold rounded-md px-1.5 py-0.5 ${LEVEL_STYLE[g.level]}`}>{g.level}</span>
+                  <h2 className="font-semibold text-lg">{g.title}</h2>
+                  <span className="text-xs text-muted ml-auto">{algs.length}</span>
+                </div>
+                <p className="text-sm text-muted mt-1">{g.about}</p>
+                {families.map((fam) => (
+                  <div key={fam}>
+                    {fam && <h3 className="mt-5 text-xs uppercase tracking-wider font-semibold text-muted">{fam}</h3>}
+                    <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                      {algs
+                        .filter((a) => (a.family ?? "") === fam)
+                        .map((a) => (
+                          <button
+                            key={a.id}
+                            onClick={() => select(a)}
+                            className={`text-left glass rounded-2xl p-3.5 flex gap-3 transition ${a.id === selected.id ? "ring-2 ring-cube-y" : "hover:bg-white/8"}`}
+                          >
+                            <CaseDiagram alg={a} size={78} />
+                            <span className="min-w-0">
+                              <span className="block font-semibold">{a.name}</span>
+                              <span className="block font-mono text-[12px] text-cube-y/90 mt-0.5 break-words">{a.moves}</span>
+                              <span className="block text-xs text-muted mt-1.5 leading-snug">{a.recognize}</span>
+                              {a.tip && <span className="block text-[11px] text-white/50 mt-1 italic">{a.tip}</span>}
+                            </span>
+                          </button>
+                        ))}
+                    </div>
+                  </div>
+                ))}
+              </section>
+            );
+          })}
         </div>
       </div>
     </main>
@@ -184,40 +273,70 @@ export default function AlgorithmsApp() {
 /* Recognition quiz                                                         */
 /* ------------------------------------------------------------------------ */
 
-const QUIZ_SETS = {
-  oll: { label: "OLL corners", algs: () => algsInGroup("oll-corners"), mode: "oll" as const },
-  pll: { label: "PLL", algs: () => [...algsInGroup("pll-corners"), ...algsInGroup("pll-edges")], mode: "pll" as const },
-};
+interface QuizSet {
+  label: string;
+  level: Level;
+  mode: "oll" | "pll";
+  pool: () => Algorithm[];
+  /** the answer buttons */
+  options: () => { id: string; label: string }[];
+  answerOf: (a: Algorithm) => string;
+}
+const byAlg = (pool: () => Algorithm[]) => () => pool().map((a) => ({ id: a.id, label: a.name }));
+const QUIZ_SETS: QuizSet[] = [
+  { label: "OLL corners", level: "Intermediate", mode: "oll", pool: () => algsInGroup("oll-corners"), options: byAlg(() => algsInGroup("oll-corners")), answerOf: (a) => a.id },
+  {
+    label: "PLL (2-look)",
+    level: "Intermediate",
+    mode: "pll",
+    pool: () => [...algsInGroup("pll-corners"), ...algsInGroup("pll-edges")],
+    options: byAlg(() => [...algsInGroup("pll-corners"), ...algsInGroup("pll-edges")]),
+    answerOf: (a) => a.id,
+  },
+  {
+    label: "OLL shape family",
+    level: "Advanced",
+    mode: "oll",
+    pool: () => algsInGroup("oll"),
+    options: () => [...new Set(algsInGroup("oll").map((a) => a.family!))].map((f) => ({ id: f, label: f })),
+    answerOf: (a) => a.family!,
+  },
+  { label: "All 21 PLLs", level: "Advanced", mode: "pll", pool: () => algsInGroup("pll"), options: byAlg(() => algsInGroup("pll")), answerOf: (a) => a.id },
+];
 const AUF = ["", "U", "U2", "U'"];
 
-function Quiz() {
-  const [set, setSet] = useState<keyof typeof QUIZ_SETS | null>(null);
+function Quiz({ level }: { level: Level }) {
+  const sets = QUIZ_SETS.filter((q) => q.level === level);
+  const [set, setSet] = useState<QuizSet | null>(null);
   const [round, setRound] = useState<{ alg: Algorithm; state: CubeState } | null>(null);
   const [answer, setAnswer] = useState<string | null>(null);
   const [score, setScore] = useState({ right: 0, total: 0, streak: 0 });
 
-  const next = useCallback((s: keyof typeof QUIZ_SETS) => {
-    const algs = QUIZ_SETS[s].algs();
+  const next = useCallback((q: QuizSet) => {
+    const algs = q.pool();
     const alg = algs[Math.floor(Math.random() * algs.length)];
-    // random angle before and after, so you learn to recognise it from any side
+    // a random angle before and after, so you learn to spot it from any side
     const pre = AUF[Math.floor(Math.random() * 4)];
     const post = AUF[Math.floor(Math.random() * 4)];
     setRound({ alg, state: applyMoves(caseOf(alg, pre ? [pre] : []), post ? [post] : []) });
     setAnswer(null);
   }, []);
 
-  useEffect(() => {
-    // a new round whenever the user switches sets
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    if (set) next(set);
-  }, [set, next]);
+  const start = (q: QuizSet) => {
+    setSet(q);
+    setScore({ right: 0, total: 0, streak: 0 });
+    next(q);
+  };
 
   const pick = (id: string) => {
-    if (!round || answer) return;
+    if (!round || !set || answer) return;
     setAnswer(id);
-    const ok = id === round.alg.id;
-    setScore((s) => ({ right: s.right + (ok ? 1 : 0), total: s.total + 1, streak: ok ? s.streak + 1 : 0 }));
+    const ok = id === set.answerOf(round.alg);
+    setScore((sc) => ({ right: sc.right + (ok ? 1 : 0), total: sc.total + 1, streak: ok ? sc.streak + 1 : 0 }));
   };
+
+  const correct = round && set ? set.answerOf(round.alg) : null;
+  const options = set?.options() ?? [];
 
   return (
     <section className="mt-6 glass rounded-3xl p-4 md:p-5">
@@ -227,16 +346,13 @@ function Quiz() {
           <p className="text-xs text-muted">Spot the case from a top view, from any angle.</p>
         </div>
         <div className="flex gap-1 rounded-xl bg-black/30 p-1">
-          {(Object.keys(QUIZ_SETS) as (keyof typeof QUIZ_SETS)[]).map((k) => (
+          {sets.map((q) => (
             <button
-              key={k}
-              onClick={() => {
-                setSet(k);
-                setScore({ right: 0, total: 0, streak: 0 });
-              }}
-              className={`text-xs font-semibold px-3 py-1.5 rounded-lg ${set === k ? "bg-white/15" : "text-muted hover:text-fg"}`}
+              key={q.label}
+              onClick={() => start(q)}
+              className={`text-xs font-semibold px-3 py-1.5 rounded-lg ${set === q ? "bg-white/15" : "text-muted hover:text-fg"}`}
             >
-              {QUIZ_SETS[k].label}
+              {q.label}
             </button>
           ))}
         </div>
@@ -245,36 +361,37 @@ function Quiz() {
       {set && round && (
         <div className="mt-4 grid sm:grid-cols-[auto_1fr] gap-4 items-start fade-up" key={`${round.alg.id}-${score.total}`}>
           <div className="flex flex-col items-center gap-2">
-            <LastLayerDiagram state={round.state} mode={QUIZ_SETS[set].mode} size={140} />
+            <LastLayerDiagram state={round.state} mode={set.mode} size={140} />
             <p className="text-[11px] text-muted font-mono">
               {score.right}/{score.total} · streak {score.streak}
               {score.streak >= 5 ? " 🔥" : ""}
             </p>
           </div>
           <div>
-            <p className="text-sm mb-2">Which algorithm solves this?</p>
-            <div className="grid grid-cols-2 gap-1.5">
-              {QUIZ_SETS[set].algs().map((a) => {
-                const isAnswer = answer && a.id === round.alg.id;
-                const isWrongPick = answer === a.id && a.id !== round.alg.id;
+            <p className="text-sm mb-2">{set.label === "OLL shape family" ? "Which family does this shape belong to?" : "Which algorithm solves this?"}</p>
+            <div className={`grid gap-1.5 ${options.length > 8 ? "grid-cols-3" : "grid-cols-2"}`}>
+              {options.map((o) => {
+                const isAnswer = answer && o.id === correct;
+                const isWrongPick = answer === o.id && o.id !== correct;
                 return (
                   <button
-                    key={a.id}
-                    onClick={() => pick(a.id)}
+                    key={o.id}
+                    onClick={() => pick(o.id)}
                     disabled={!!answer}
-                    className={`text-left text-sm rounded-xl px-3 py-2 ring-1 transition ${
+                    className={`text-left rounded-xl px-2.5 py-2 ring-1 transition ${options.length > 8 ? "text-xs" : "text-sm"} ${
                       isAnswer ? "bg-cube-g/25 ring-cube-g" : isWrongPick ? "bg-[#ff3b5c]/20 ring-[#ff3b5c]" : "bg-white/5 ring-white/10 hover:bg-white/10"
                     }`}
                   >
-                    {a.name}
+                    {o.label}
                   </button>
                 );
               })}
             </div>
             {answer && (
               <div className="mt-3 text-sm fade-up">
-                <p className={answer === round.alg.id ? "text-[#5ee39a]" : "text-[#ff8da1]"}>
-                  {answer === round.alg.id ? "Correct!" : `It's ${round.alg.name}.`}
+                <p className={answer === correct ? "text-[#5ee39a]" : "text-[#ff8da1]"}>
+                  {answer === correct ? "Correct!" : `It's ${options.find((o) => o.id === correct)?.label}.`}
+                  {set.mode === "oll" && set.level === "Advanced" ? ` (${round.alg.name})` : ""}
                 </p>
                 <p className="text-xs text-muted mt-1">{round.alg.recognize}</p>
                 <button className="btn btn-primary px-5 py-2.5 mt-3 text-sm" onClick={() => next(set)}>
