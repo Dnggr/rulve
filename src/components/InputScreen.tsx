@@ -1,0 +1,326 @@
+"use client";
+
+import { useEffect, useMemo, useRef, useState } from "react";
+import CubeView, { EMPTY, type CubeViewHandle } from "./CubeView";
+import { Icon } from "./ui";
+import {
+  COLOR_HEX,
+  COLOR_IDS,
+  COLOR_NAMES,
+  DEFAULT_SCHEME,
+  MIRRORED_SCHEME,
+  SIBLINGS,
+  SLOTS,
+  applyMoves,
+  centerSlot,
+  faceIndex,
+  randomScramble,
+  solvedState,
+  type ColorId,
+  type CubeState,
+  type Face,
+} from "@/lib/cube/model";
+import { validateCube, type ValidationIssue } from "@/lib/cube/validate";
+
+const ORDER: Face[] = ["F", "R", "B", "L", "U", "D"];
+const FACE_LABEL: Record<Face, string> = { F: "Front", R: "Right", B: "Back", L: "Left", U: "Top", D: "Bottom" };
+
+export function emptyEditor(mirrored: boolean): CubeState {
+  const s = new Uint8Array(54).fill(EMPTY);
+  const scheme = mirrored ? MIRRORED_SCHEME : DEFAULT_SCHEME;
+  for (const f of ORDER) s[centerSlot(f)] = scheme[f];
+  return s;
+}
+
+/** Which face sits above / below / left / right of a face as it is shown in the editor. */
+function neighbours(face: Face) {
+  const f = faceIndex(face) * 9;
+  const n = (cell: number) => SLOTS[SIBLINGS[f + cell][0]].face;
+  return { top: n(1), bottom: n(7), left: n(3), right: n(5) };
+}
+
+const cname = (c: number) => COLOR_NAMES[c as ColorId];
+const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
+
+interface Props {
+  editor: CubeState;
+  mirrored: boolean;
+  onChange: (s: CubeState) => void;
+  onMirroredChange: (m: boolean) => void;
+  onSolve: (s: CubeState) => void;
+  autoDemo?: boolean;
+}
+
+export default function InputScreen({ editor, mirrored, onChange, onMirroredChange, onSolve, autoDemo }: Props) {
+  const [face, setFace] = useState<Face>("F");
+  const [brush, setBrush] = useState<ColorId>(2);
+  const [issues, setIssues] = useState<ValidationIssue[] | null>(null);
+  const [shakeKey, setShakeKey] = useState(0);
+  const cube = useRef<CubeViewHandle>(null);
+  const painting = useRef(false);
+
+  useEffect(() => {
+    cube.current?.focusFace(face);
+  }, [face]);
+
+  const center = (f: Face) => editor[centerSlot(f)];
+  const nb = neighbours(face);
+  const badSlots = useMemo(() => new Set(issues?.flatMap((i) => i.slots) ?? []), [issues]);
+  const counts = useMemo(() => {
+    const c = [0, 0, 0, 0, 0, 0];
+    for (const v of editor) if (v !== EMPTY) c[v]++;
+    return c;
+  }, [editor]);
+  const filled = editor.filter((v) => v !== EMPTY).length;
+  const faceDone = (f: Face) => {
+    const b = faceIndex(f) * 9;
+    for (let i = 0; i < 9; i++) if (editor[b + i] === EMPTY) return false;
+    return true;
+  };
+
+  const paint = (slot: number) => {
+    if (slot % 9 === 4 || editor[slot] === brush) return;
+    const next = editor.slice();
+    next[slot] = brush;
+    onChange(next);
+    if (issues) setIssues(null);
+  };
+
+  const cellFromPoint = (x: number, y: number) => {
+    const el = document.elementFromPoint(x, y) as HTMLElement | null;
+    const v = el?.closest<HTMLElement>("[data-slot]")?.dataset.slot;
+    return v === undefined ? -1 : Number(v);
+  };
+
+  const randomize = () => {
+    onChange(applyMoves(solvedState(mirrored ? MIRRORED_SCHEME : DEFAULT_SCHEME), randomScramble(25)));
+    setIssues(null);
+  };
+
+  const clear = () => {
+    onChange(emptyEditor(mirrored));
+    setIssues(null);
+    setFace("F");
+  };
+
+  const setMirror = (m: boolean) => {
+    const next = editor.slice();
+    const scheme = m ? MIRRORED_SCHEME : DEFAULT_SCHEME;
+    next[centerSlot("R")] = scheme.R;
+    next[centerSlot("L")] = scheme.L;
+    onMirroredChange(m);
+    onChange(next);
+    setIssues(null);
+  };
+
+  const trySolve = () => {
+    const empties = SLOTS.filter((s) => editor[s.index] === EMPTY).map((s) => s.index);
+    let found: ValidationIssue[] | null = null;
+    if (empties.length) {
+      found = [{ message: `${empties.length} sticker${empties.length > 1 ? "s are" : " is"} still empty.`, slots: empties }];
+    } else {
+      const r = validateCube(editor);
+      if (r.ok) return onSolve(editor);
+      found = r.issues;
+    }
+    setIssues(found);
+    setShakeKey((k) => k + 1);
+    const firstSlot = found.flatMap((i) => i.slots)[0];
+    if (firstSlot !== undefined) setFace(SLOTS[firstSlot].face);
+  };
+
+  // "Try a random cube" from the landing page
+  const demoDone = useRef(false);
+  useEffect(() => {
+    if (autoDemo && !demoDone.current) {
+      demoDone.current = true;
+      randomize();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoDemo]);
+
+  const faceBase = faceIndex(face) * 9;
+  const faceIdx = ORDER.indexOf(face);
+
+  return (
+    <div className="flex-1 w-full mx-auto max-w-6xl md:grid md:grid-cols-[1fr_440px] md:gap-6 md:px-5 md:pb-6">
+      {/* 3D preview */}
+      <div className="relative h-[30vh] min-h-[220px] md:h-auto md:min-h-[560px]">
+        <CubeView ref={cube} state={editor} highlight={badSlots.size ? [...badSlots] : null} className="absolute inset-0" />
+        <div className="absolute left-4 bottom-3 text-[11px] text-muted pointer-events-none">Drag to look around</div>
+        <div className="absolute right-4 bottom-3 text-[11px] font-mono text-muted pointer-events-none">{filled}/54</div>
+      </div>
+
+      {/* editor panel */}
+      <div className="glass md:rounded-3xl rounded-t-3xl px-4 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))] md:p-5 flex flex-col gap-4">
+        <div>
+          <h1 className="font-[family-name:var(--font-display)] text-xl font-bold">Enter your cube</h1>
+          <p className="text-sm text-muted mt-0.5">Copy each face from your scrambled cube. Pick a colour, then tap or drag over the squares.</p>
+        </div>
+
+        {/* face tabs */}
+        <div className="flex gap-2 overflow-x-auto no-scrollbar -mx-1 px-1 py-1">
+          {ORDER.map((f) => {
+            const b = faceIndex(f) * 9;
+            const active = f === face;
+            return (
+              <button
+                key={f}
+                onClick={() => setFace(f)}
+                className={`shrink-0 flex flex-col items-center gap-1 rounded-xl p-1.5 transition ${active ? "bg-white/12 ring-2 ring-white/70" : "bg-white/4 hover:bg-white/8"}`}
+                aria-label={`${FACE_LABEL[f]} face (${cname(center(f))} centre)`}
+              >
+                <span className="grid grid-cols-3 gap-[2px]">
+                  {Array.from({ length: 9 }, (_, i) => (
+                    <span
+                      key={i}
+                      className="w-[9px] h-[9px] rounded-[2px]"
+                      style={{ background: editor[b + i] === EMPTY ? "#2a2f3c" : COLOR_HEX[editor[b + i] as ColorId] }}
+                    />
+                  ))}
+                </span>
+                <span className="text-[10px] text-muted flex items-center gap-0.5">
+                  {faceDone(f) && <Icon.Check width={10} height={10} className="text-[#5ee39a]" />}
+                  {cap(cname(center(f)))}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* hold instruction */}
+        <div key={face} className="fade-up rounded-2xl bg-black/30 ring-1 ring-white/8 p-3 text-sm flex gap-3 items-center">
+          <span className="w-8 h-8 rounded-lg shrink-0 ring-1 ring-white/20" style={{ background: COLOR_HEX[center(face) as ColorId] }} />
+          <p>
+            Hold <b>{cname(center(face))}</b> centre facing you, with <b>{cname(center(nb.top))}</b> centre on top.
+          </p>
+        </div>
+
+        {/* the grid with neighbour hints */}
+        <div className="flex justify-center">
+          <div className="grid grid-cols-[14px_auto_14px] grid-rows-[14px_auto_14px] gap-1.5 items-center justify-items-center">
+            <span />
+            <NeighbourBar color={center(nb.top)} horizontal />
+            <span />
+            <NeighbourBar color={center(nb.left)} />
+            <div
+              key={shakeKey}
+              className={`grid grid-cols-3 gap-1.5 p-2 rounded-2xl bg-black/50 ring-1 ring-white/10 touch-none select-none ${shakeKey ? "shake" : ""}`}
+              onPointerDown={(e) => {
+                painting.current = true;
+                (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+                const s = cellFromPoint(e.clientX, e.clientY);
+                if (s >= 0) paint(s);
+              }}
+              onPointerMove={(e) => {
+                if (!painting.current) return;
+                const s = cellFromPoint(e.clientX, e.clientY);
+                if (s >= 0) paint(s);
+              }}
+              onPointerUp={() => (painting.current = false)}
+              onPointerCancel={() => (painting.current = false)}
+            >
+              {Array.from({ length: 9 }, (_, cell) => {
+                const slot = faceBase + cell;
+                const v = editor[slot];
+                const isCenter = cell === 4;
+                return (
+                  <div
+                    key={cell}
+                    data-slot={slot}
+                    role="button"
+                    aria-label={isCenter ? `Centre, ${cname(v)}` : `Sticker ${cell + 1}, ${v === EMPTY ? "empty" : cname(v)}`}
+                    className={`w-[clamp(56px,19vw,78px)] aspect-square rounded-xl flex items-center justify-center transition-[background,transform] duration-150 ${
+                      isCenter ? "cursor-default" : "cursor-pointer active:scale-95"
+                    } ${badSlots.has(slot) ? "error-ring" : ""}`}
+                    style={{
+                      background: v === EMPTY ? "repeating-linear-gradient(45deg,#232836,#232836 6px,#1c202b 6px,#1c202b 12px)" : COLOR_HEX[v as ColorId],
+                      boxShadow: v === EMPTY ? undefined : "inset 0 -4px 0 rgba(0,0,0,.18), inset 0 2px 0 rgba(255,255,255,.35)",
+                    }}
+                  >
+                    {isCenter && <Icon.Lock width={16} height={16} className="text-black/40" />}
+                  </div>
+                );
+              })}
+            </div>
+            <NeighbourBar color={center(nb.right)} />
+            <span />
+            <NeighbourBar color={center(nb.bottom)} horizontal />
+            <span />
+          </div>
+        </div>
+
+        {/* palette */}
+        <div className="grid grid-cols-6 gap-2">
+          {COLOR_IDS.map((c) => (
+            <button
+              key={c}
+              onClick={() => setBrush(c)}
+              className={`relative rounded-xl aspect-square flex items-end justify-center pb-1 transition ${brush === c ? "ring-[3px] ring-white scale-105" : "ring-1 ring-white/15 hover:scale-105"}`}
+              style={{ background: COLOR_HEX[c] }}
+              aria-label={`Paint ${cname(c)}`}
+              aria-pressed={brush === c}
+            >
+              <span
+                className={`text-[10px] font-mono font-semibold rounded px-1 ${counts[c] > 9 ? "bg-[#ff3b5c] text-white" : "bg-black/45 text-white"}`}
+              >
+                {counts[c]}/9
+              </span>
+            </button>
+          ))}
+        </div>
+
+        {issues && (
+          <div className="fade-up rounded-2xl bg-[#ff3b5c]/10 ring-1 ring-[#ff3b5c]/40 p-3 text-sm space-y-1" role="alert">
+            {issues.slice(0, 3).map((i, k) => (
+              <p key={k}>⚠️ {i.message}</p>
+            ))}
+            {issues.some((i) => i.slots.length) && <p className="text-xs text-muted">The problem stickers are outlined in red.</p>}
+          </div>
+        )}
+
+        <div className="flex gap-2">
+          <button className="btn btn-ghost px-3 py-3 flex-1 text-sm" onClick={() => setFace(ORDER[(faceIdx + 5) % 6])}>
+            <Icon.Prev width={16} height={16} /> Prev face
+          </button>
+          <button className="btn btn-ghost px-3 py-3 flex-1 text-sm" onClick={() => setFace(ORDER[(faceIdx + 1) % 6])}>
+            Next face <Icon.Next width={16} height={16} />
+          </button>
+        </div>
+
+        <button className="btn btn-primary w-full py-4 text-base" onClick={trySolve}>
+          Solve my cube →
+        </button>
+
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
+          <button className="text-muted hover:text-fg inline-flex items-center gap-1.5" onClick={randomize}>
+            <Icon.Shuffle width={15} height={15} /> Random cube
+          </button>
+          <button className="text-muted hover:text-fg inline-flex items-center gap-1.5" onClick={clear}>
+            <Icon.Eraser width={15} height={15} /> Clear all
+          </button>
+          <label className="text-muted inline-flex items-center gap-2 ml-auto cursor-pointer">
+            <input type="checkbox" checked={mirrored} onChange={(e) => setMirror(e.target.checked)} className="accent-[var(--cube-y)]" />
+            Red is on the right
+          </label>
+        </div>
+        <p className="text-[11px] text-muted -mt-2">
+          Standard cubes: yellow on top + green in front puts <b className="text-cube-o">orange</b> on the right. If yours has red there, tick the box.
+        </p>
+        <div className="rounded-2xl border border-dashed border-white/12 p-3 text-xs text-muted flex items-center gap-2">
+          <Icon.Camera width={16} height={16} /> Camera scanning is coming in the next version.
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function NeighbourBar({ color, horizontal }: { color: number; horizontal?: boolean }) {
+  return (
+    <span
+      title={`${cname(color)} side`}
+      className={`rounded-full opacity-90 ${horizontal ? "h-[6px] w-3/4" : "w-[6px] h-3/4"}`}
+      style={{ background: COLOR_HEX[color as ColorId] }}
+    />
+  );
+}

@@ -1,0 +1,460 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import CubeView, { type CubeViewHandle } from "./CubeView";
+import { Confetti, Icon } from "./ui";
+import { NOTATION_GUIDE, describeMove, isRotation } from "@/lib/cube/notation";
+import {
+  COLOR_HEX,
+  COLOR_NAMES,
+  SLOTS,
+  applyMove,
+  centerColor,
+  invertMove,
+  locateSticker,
+  type ColorId,
+  type CubeState,
+} from "@/lib/cube/model";
+import type { Solution, SolveStep } from "@/lib/cube/beginner";
+
+interface FlatMove {
+  token: string;
+  stage: number;
+  step: number;
+  /** index of the move inside its step */
+  i: number;
+}
+
+const SPEEDS = [
+  { label: "0.5×", ms: 700 },
+  { label: "1×", ms: 400 },
+  { label: "2×", ms: 200 },
+];
+const TOP_LAYER = SLOTS.filter((s) => s.pos[1] === 1).map((s) => s.index);
+
+interface Props {
+  start: CubeState;
+  solution: Solution;
+  onExit: () => void;
+}
+
+export default function SolvePlayer({ start, solution, onExit }: Props) {
+  const cube = useRef<CubeViewHandle>(null);
+  const runId = useRef(0);
+  const pauseReq = useRef(false);
+
+  const { flat, states, stepStart } = useMemo(() => {
+    const flat: FlatMove[] = [];
+    const stepStart = new Map<string, number>();
+    solution.stages.forEach((st, si) =>
+      st.steps.forEach((step, pi) => {
+        stepStart.set(`${si}:${pi}`, flat.length);
+        step.moves.forEach((token, i) => flat.push({ token, stage: si, step: pi, i }));
+      }),
+    );
+    const states: CubeState[] = [start];
+    for (const m of flat) states.push(applyMove(states[states.length - 1], m.token));
+    return { flat, states, stepStart };
+  }, [start, solution]);
+
+  const total = flat.length;
+  const [cursor, setCursor] = useState(0);
+  const [playing, setPlaying] = useState(false);
+  const [speed, setSpeed] = useState(1);
+  const [focusOn, setFocusOn] = useState(true);
+  const [showHelp, setShowHelp] = useState(false);
+  const [showIntro, setShowIntro] = useState(true);
+
+  const done = cursor >= total;
+  // the step we're on = the one containing the next move (or the last one when finished)
+  const cur = flat[Math.min(cursor, total - 1)];
+  const stage = solution.stages[cur?.stage ?? 0];
+  const step: SolveStep | undefined = stage?.steps[cur?.step ?? 0];
+  const sStart = cur ? stepStart.get(`${cur.stage}:${cur.step}`)! : 0;
+  const sEnd = step ? sStart + step.moves.length : 0;
+  const posInStep = cursor - sStart;
+  const nextToken = !done ? flat[cursor].token : null;
+
+  const highlight = useMemo(() => {
+    if (!focusOn || done || !step?.focus) return null;
+    const s = states[cursor];
+    if (step.focus.topLayer) return TOP_LAYER;
+    return (step.focus.pieces ?? []).flatMap((p) => p.map((c) => locateSticker(s, c, p)).filter((i) => i >= 0));
+  }, [focusOn, done, step, states, cursor]);
+
+  /* playback ------------------------------------------------------------ */
+  const durationFor = (token: string) => SPEEDS[speed].ms * (token.endsWith("2") ? 1.45 : 1) * (isRotation(token) ? 1.2 : 1);
+
+  const run = useCallback(
+    async (to: number) => {
+      const id = ++runId.current;
+      pauseReq.current = false;
+      let c = cursor;
+      while (c !== to) {
+        const fwd = to > c;
+        const token = fwd ? flat[c].token : invertMove(flat[c - 1].token);
+        await cube.current?.animate(token, durationFor(token));
+        if (runId.current !== id) return; // cancelled by a jump
+        c += fwd ? 1 : -1;
+        setCursor(c);
+        if (pauseReq.current) break; // pause: stop after the turn in progress
+      }
+      setPlaying(false);
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [cursor, flat, speed],
+  );
+
+  const jump = useCallback(
+    (to: number) => {
+      runId.current++;
+      cube.current?.stop();
+      setPlaying(false);
+      setCursor(Math.max(0, Math.min(total, to)));
+    },
+    [total],
+  );
+
+  const busy = playing;
+  const nextMove = () => !busy && cursor < total && (setPlaying(true), run(cursor + 1));
+  const prevMove = () => !busy && cursor > 0 && (setPlaying(true), run(cursor - 1));
+  const playStep = () => {
+    if (playing) {
+      pauseReq.current = true;
+      return;
+    }
+    if (done) return;
+    setPlaying(true);
+    run(sEnd);
+  };
+  const nextStep = () => jump(sEnd);
+  const prevStep = () => {
+    if (posInStep > 0) return jump(sStart);
+    // start of the previous step that actually has moves
+    if (cursor === 0) return;
+    const p = flat[cursor - 1];
+    jump(stepStart.get(`${p.stage}:${p.step}`)!);
+  };
+
+  // keyboard shortcuts
+  const keys = useRef({ nextMove, prevMove, playStep, nextStep, prevStep });
+  useEffect(() => {
+    keys.current = { nextMove, prevMove, playStep, nextStep, prevStep };
+  });
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLInputElement) return;
+      const k = keys.current;
+      if (e.key === "ArrowRight") (e.shiftKey ? k.nextStep : k.nextMove)();
+      else if (e.key === "ArrowLeft") (e.shiftKey ? k.prevStep : k.prevMove)();
+      else if (e.key === " ") {
+        e.preventDefault();
+        k.playStep();
+      } else return;
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  const stageStartIdx = (si: number) => {
+    const firstWithMoves = solution.stages[si].steps.findIndex((s) => s.moves.length);
+    return firstWithMoves < 0 ? null : stepStart.get(`${si}:${firstWithMoves}`)!;
+  };
+  const stageMoves = (si: number) => solution.stages[si].steps.reduce((n, s) => n + s.moves.length, 0);
+  const stageDone = (si: number) => {
+    const startIdx = stageStartIdx(si);
+    return startIdx === null || cursor >= startIdx + stageMoves(si);
+  };
+
+  const topColor = centerColor(start, "U");
+  const frontColor = centerColor(start, "F");
+
+  return (
+    <div className="flex-1 w-full mx-auto max-w-6xl flex flex-col md:grid md:grid-cols-[1fr_440px] md:gap-6 md:px-5 md:pb-6 min-h-0 overflow-hidden">
+      <Confetti fire={done} />
+
+      {/* cube */}
+      <div className="relative h-[38dvh] min-h-[220px] md:h-auto md:min-h-0 shrink-0">
+        <CubeView ref={cube} state={states[cursor]} highlight={highlight} className="absolute inset-0" />
+
+        {/* big current move */}
+        {nextToken && (
+          <div key={cursor} className="absolute left-3 top-3 md:left-4 md:top-4 glass rounded-2xl px-3.5 py-2 pop max-w-[42%] md:max-w-[240px]">
+            <div className="text-[10px] uppercase tracking-wider text-muted">Next move</div>
+            <div className="font-mono text-3xl md:text-4xl font-bold leading-tight text-cube-y">{nextToken}</div>
+            <div className="text-[11px] md:text-xs text-muted leading-snug">{describeMove(nextToken)}</div>
+          </div>
+        )}
+
+        <div className="absolute right-3 top-3 flex flex-col gap-2">
+          <button className="btn btn-ghost w-10 h-10" onClick={() => setFocusOn((v) => !v)} aria-label={focusOn ? "Turn off piece highlight" : "Highlight pieces"} title="Highlight the pieces this step is about">
+            {focusOn ? <Icon.Eye width={18} height={18} /> : <Icon.EyeOff width={18} height={18} />}
+          </button>
+          <button className="btn btn-ghost w-10 h-10" onClick={() => cube.current?.focusFace(null)} aria-label="Reset view" title="Reset view">
+            <Icon.Rotate width={18} height={18} />
+          </button>
+          <button className="btn btn-ghost w-10 h-10" onClick={() => setShowHelp(true)} aria-label="Notation help" title="How to read moves">
+            <Icon.Help width={18} height={18} />
+          </button>
+        </div>
+      </div>
+
+      {/* panel */}
+      <div className="glass md:rounded-3xl rounded-t-3xl flex flex-col flex-1 min-h-0">
+        {/* stage progress */}
+        <div className="px-4 pt-4 md:px-5 md:pt-5">
+          <div className="flex gap-1">
+            {solution.stages.map((st, si) => {
+              const active = !done && cur?.stage === si;
+              const startIdx = stageStartIdx(si);
+              const frac = startIdx === null ? 1 : Math.max(0, Math.min(1, (cursor - startIdx) / Math.max(1, stageMoves(si))));
+              return (
+                <button
+                  key={st.id}
+                  onClick={() => startIdx !== null && jump(startIdx)}
+                  className={`h-2 flex-1 rounded-full overflow-hidden bg-white/10 ${active ? "ring-1 ring-white/60" : ""}`}
+                  aria-label={`Jump to stage ${si + 1}: ${st.name}`}
+                  title={st.name}
+                >
+                  <span className="block h-full bg-gradient-to-r from-cube-y to-cube-o transition-[width] duration-300" style={{ width: `${(stageDone(si) ? 1 : frac) * 100}%` }} />
+                </button>
+              );
+            })}
+          </div>
+          <div className="flex items-baseline justify-between mt-3">
+            <p className="text-xs text-muted font-mono">
+              {done ? "Finished" : `Stage ${(cur?.stage ?? 0) + 1} of ${solution.stages.length}`}
+            </p>
+            <p className="text-xs text-muted font-mono">
+              {cursor}/{total} moves
+            </p>
+          </div>
+        </div>
+
+        <div className="flex-1 overflow-y-auto px-4 md:px-5 pb-3 min-h-0">
+          {done ? (
+            <div className="fade-up py-4 text-center">
+              <div className="text-5xl">🎉</div>
+              <h2 className="font-[family-name:var(--font-display)] text-2xl font-bold mt-3">Solved!</h2>
+              <p className="text-muted mt-2 text-sm">
+                {solution.moveCount} turns{total > solution.moveCount ? ` + ${total - solution.moveCount} cube rotations` : ""} across {solution.stages.length} stages. Solve a
+                few more cubes and the algorithms will stick.
+              </p>
+              <div className="mt-5 grid gap-2 text-left">
+                {solution.stages.map((st) => (
+                  <div key={st.id} className="flex items-center gap-2 text-sm rounded-xl bg-white/5 px-3 py-2">
+                    <Icon.Check width={16} height={16} className="text-[#5ee39a] shrink-0" />
+                    <span className="flex-1">{st.name}</span>
+                    <span className="font-mono text-xs text-muted">{st.steps.reduce((n, s) => n + s.moves.filter((m) => !isRotation(m)).length, 0)}</span>
+                  </div>
+                ))}
+              </div>
+              <div className="mt-5 flex flex-col gap-2">
+                <button className="btn btn-primary py-3.5" onClick={onExit}>
+                  Solve another cube
+                </button>
+                <button className="btn btn-ghost py-3" onClick={() => jump(0)}>
+                  Watch again from the start
+                </button>
+              </div>
+            </div>
+          ) : (
+            stage &&
+            step && (
+              <>
+                <div key={stage.id} className="fade-up mt-1">
+                  <h2 className="font-[family-name:var(--font-display)] text-xl md:text-2xl font-bold">{stage.name}</h2>
+                  <p className="text-sm text-muted mt-1">{stage.goal}</p>
+                  <details className="mt-2 group">
+                    <summary className="text-xs text-cube-y cursor-pointer select-none list-none inline-flex items-center gap-1">
+                      <span className="transition group-open:rotate-90">›</span> How this stage works
+                    </summary>
+                    <p className="text-sm mt-2 rounded-xl bg-cube-y/8 ring-1 ring-cube-y/20 p-3 leading-relaxed">{stage.tip}</p>
+                  </details>
+                </div>
+
+                <div key={`${cur.stage}:${cur.step}`} className="fade-up mt-4 rounded-2xl bg-black/30 ring-1 ring-white/10 p-4">
+                  <div className="flex items-start gap-2">
+                    <span
+                      className={`mt-0.5 shrink-0 text-[10px] uppercase tracking-wider font-bold rounded-md px-1.5 py-0.5 ${
+                        step.kind === "algorithm" ? "bg-cube-y/20 text-cube-y" : step.kind === "intuitive" ? "bg-cube-g/20 text-[#5ee39a]" : "bg-white/10 text-muted"
+                      }`}
+                    >
+                      {step.kind === "algorithm" ? "Algorithm" : step.kind === "intuitive" ? "Intuitive" : step.kind === "auf" ? "Finish" : "Setup"}
+                    </span>
+                    <h3 className="font-semibold leading-snug">{step.title}</h3>
+                  </div>
+                  <p className="text-sm text-muted mt-2 leading-relaxed">{step.detail}</p>
+                  {step.algorithm && (
+                    <p className="text-xs mt-3">
+                      <span className="text-muted">Algorithm: </span>
+                      <span className="font-semibold">{step.algorithm}</span>
+                    </p>
+                  )}
+                  <div className="flex flex-wrap gap-1.5 mt-3">
+                    {step.moves.map((m, i) => {
+                      const isDone = i < posInStep;
+                      const isNext = i === posInStep;
+                      return (
+                        <button
+                          key={i}
+                          onClick={() => jump(sStart + i)}
+                          className={`move-chip text-sm ${
+                            isNext
+                              ? "bg-cube-y text-black scale-110 shadow-[0_0_20px_-4px_var(--cube-y)]"
+                              : isDone
+                                ? "bg-white/5 text-white/45 line-through decoration-white/30"
+                                : isRotation(m)
+                                  ? "bg-cube-b/25 text-[#8db4ff]"
+                                  : "bg-white/10"
+                          }`}
+                          title={describeMove(m)}
+                        >
+                          {m}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {step.moves.some(isRotation) && (
+                    <p className="text-[11px] text-muted mt-3">
+                      <span className="text-[#8db4ff] font-mono">y</span> moves turn the whole cube in your hands — top stays on top.
+                    </p>
+                  )}
+                </div>
+              </>
+            )
+          )}
+        </div>
+
+        {/* controls */}
+        {!done && (
+          <div className="border-t border-white/8 px-3 md:px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+            <div className="flex items-center justify-between gap-1.5">
+              <button className="btn btn-ghost w-11 h-11 shrink-0" onClick={prevStep} disabled={cursor === 0} aria-label="Previous step" title="Previous step (Shift+←)">
+                <Icon.SkipPrev width={18} height={18} />
+              </button>
+              <button className="btn btn-ghost w-11 h-11 shrink-0" onClick={prevMove} disabled={cursor === 0 || busy} aria-label="Previous move" title="Previous move (←)">
+                <Icon.Prev />
+              </button>
+              <button className="btn btn-primary flex-1 h-12 text-[15px]" onClick={playStep} aria-label={playing ? "Pause" : "Play this step"} title="Play step (Space)">
+                {playing ? (
+                  <>
+                    <Icon.Pause width={18} height={18} /> Pause
+                  </>
+                ) : (
+                  <>
+                    <Icon.Play width={18} height={18} /> {posInStep > 0 ? "Continue" : "Play step"}
+                  </>
+                )}
+              </button>
+              <button className="btn btn-ghost w-11 h-11 shrink-0" onClick={nextMove} disabled={done || busy} aria-label="Next move" title="Next move (→)">
+                <Icon.Next />
+              </button>
+              <button className="btn btn-ghost w-11 h-11 shrink-0" onClick={nextStep} disabled={done} aria-label="Skip to end of step" title="Next step (Shift+→)">
+                <Icon.SkipNext width={18} height={18} />
+              </button>
+            </div>
+            <div className="flex items-center justify-between mt-2.5">
+              <button onClick={onExit} className="text-xs text-muted hover:text-fg inline-flex items-center gap-1">
+                <Icon.Back width={14} height={14} /> Edit cube
+              </button>
+              <div className="flex items-center gap-1 rounded-lg bg-white/5 p-0.5" role="group" aria-label="Speed">
+                {SPEEDS.map((s, i) => (
+                  <button
+                    key={s.label}
+                    onClick={() => setSpeed(i)}
+                    className={`text-[11px] font-mono px-2 py-1 rounded-md transition ${speed === i ? "bg-white/15 text-fg" : "text-muted"}`}
+                  >
+                    {s.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* intro: how to hold the cube */}
+      {showIntro && (
+        <Modal onClose={() => setShowIntro(false)}>
+          <h2 className="font-[family-name:var(--font-display)] text-xl font-bold">Before you start</h2>
+          <div className="mt-4 flex items-center gap-4">
+            <HoldDiagram top={topColor} front={frontColor} right={centerColor(start, "R")} />
+            <p className="text-sm leading-relaxed">
+              Hold your cube with <b>{COLOR_NAMES[topColor as ColorId]}</b> on top and <b>{COLOR_NAMES[frontColor as ColorId]}</b> facing you — exactly like the
+              3D cube.
+            </p>
+          </div>
+          <ul className="mt-4 text-sm text-muted space-y-2 list-disc pl-5">
+            <li>Press <b className="text-fg">Play step</b>, watch the 3D cube, then copy the moves on your cube.</li>
+            <li>The glowing stickers are the pieces the step is about.</li>
+            <li>
+              Moves like <span className="font-mono text-fg">R</span>, <span className="font-mono text-fg">U&apos;</span> are standard notation — tap{" "}
+              <Icon.Help width={14} height={14} className="inline" /> any time to learn them.
+            </li>
+          </ul>
+          <div className="mt-5 flex gap-2">
+            <button className="btn btn-ghost flex-1 py-3" onClick={() => (setShowIntro(false), setShowHelp(true))}>
+              Learn notation
+            </button>
+            <button className="btn btn-primary flex-1 py-3" onClick={() => setShowIntro(false)}>
+              Got it
+            </button>
+          </div>
+        </Modal>
+      )}
+
+      {showHelp && (
+        <Modal onClose={() => setShowHelp(false)}>
+          <h2 className="font-[family-name:var(--font-display)] text-xl font-bold">How to read moves</h2>
+          <p className="text-sm text-muted mt-1">Each letter is a face. Turn it clockwise as if you were looking straight at that face.</p>
+          <div className="mt-4 space-y-2">
+            {NOTATION_GUIDE.map((n) => (
+              <div key={n.move} className="flex gap-3 items-start">
+                <span className="move-chip bg-white/10 text-sm shrink-0">{n.move}</span>
+                <p className="text-sm leading-snug pt-0.5">{n.text}</p>
+              </div>
+            ))}
+          </div>
+          <button className="btn btn-primary w-full py-3 mt-5" onClick={() => setShowHelp(false)}>
+            Close
+          </button>
+        </Modal>
+      )}
+    </div>
+  );
+}
+
+function Modal({ children, onClose }: { children: React.ReactNode; onClose: () => void }) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+  return (
+    <div className="fixed inset-0 z-40 flex items-end sm:items-center justify-center bg-black/60 backdrop-blur-sm p-0 sm:p-4" onClick={onClose}>
+      <div
+        role="dialog"
+        aria-modal="true"
+        className="relative glass bg-[#0d1019]/95 w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] max-h-[88dvh] overflow-y-auto fade-up"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <button className="absolute right-3 top-3 text-muted hover:text-fg p-2" onClick={onClose} aria-label="Close">
+          <Icon.Close width={18} height={18} />
+        </button>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+/** Tiny isometric cube showing which colours go on top and in front. */
+function HoldDiagram({ top, front, right }: { top: number; front: number; right: number }) {
+  return (
+    <svg width="76" height="76" viewBox="0 0 100 100" className="shrink-0" aria-hidden>
+      <path d="M50 8 L90 28 L50 48 L10 28 Z" fill={COLOR_HEX[top as ColorId]} stroke="#000" strokeWidth="3" strokeLinejoin="round" />
+      <path d="M10 28 L50 48 L50 92 L10 72 Z" fill={COLOR_HEX[front as ColorId]} stroke="#000" strokeWidth="3" strokeLinejoin="round" />
+      <path d="M90 28 L50 48 L50 92 L90 72 Z" fill={COLOR_HEX[right as ColorId]} stroke="#000" strokeWidth="3" strokeLinejoin="round" />
+    </svg>
+  );
+}
