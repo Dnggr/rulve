@@ -26,7 +26,7 @@ export default function TrainApp() {
   return (
     <main className="flex-1 w-full">
       <SiteNav active="/train" />
-      <div className="mx-auto max-w-6xl px-4 md:px-5 pb-16">
+      <div className="mx-auto max-w-6xl px-4 md:px-5 pb-28 md:pb-16">
         <h1 className="font-[family-name:var(--font-display)] text-3xl font-bold mt-4">Train</h1>
         <p className="text-sm text-muted mt-1">Practise the parts that make you fast. Everything is saved on this device only.</p>
         <div className="mt-4 grid grid-cols-2 gap-1 rounded-2xl bg-black/30 p-1 ring-1 ring-white/8 max-w-md" role="tablist">

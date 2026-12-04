@@ -1,6 +1,6 @@
 import Link from "next/link";
+import SiteNav from "@/components/SiteNav";
 import HeroCube from "@/components/HeroCube";
-import { Logo } from "@/components/ui";
 
 const steps = [
   {
@@ -24,32 +24,20 @@ const steps = [
 ];
 
 const levels = [
-  { name: "Beginner", sub: "Layer by layer · 7 stages · 6 algorithms", ready: true, color: "var(--cube-g)" },
-  { name: "Intermediate", sub: "4-look last layer · 15 algorithms", ready: true, color: "var(--cube-y)" },
-  { name: "Advanced", sub: "Full CFOP · 41 F2L cases, 57 OLL, 21 PLL", ready: true, color: "var(--cube-o)" },
-  { name: "Master", sub: "~20-move solutions · timer · case and cross trainers", ready: true, color: "var(--cube-r)" },
+  { name: "Beginner", sub: "Layer by layer · 7 stages · 6 algorithms", color: "var(--cube-g)" },
+  { name: "Intermediate", sub: "4-look last layer · 15 algorithms", color: "var(--cube-y)" },
+  { name: "Advanced", sub: "Full CFOP · 41 F2L cases, 57 OLL, 21 PLL", color: "var(--cube-o)" },
+  { name: "Master", sub: "~20-move solutions · timer · case and cross trainers", color: "var(--cube-r)" },
 ];
 
 export default function Home() {
   return (
     <main className="flex-1 w-full">
-      <header className="mx-auto max-w-6xl px-5 pt-[max(1.25rem,env(safe-area-inset-top))] flex items-center justify-between">
-        <Logo />
-        <nav className="flex items-center gap-4">
-          <Link href="/algorithms" className="hidden sm:inline text-sm text-muted hover:text-fg">
-            Algorithms
-          </Link>
-          <Link href="/timer" className="text-sm text-muted hover:text-fg">
-            Timer
-          </Link>
-          <Link href="/train" className="text-sm text-muted hover:text-fg">
-            Train
-          </Link>
-          <Link href="/solve" className="btn btn-ghost px-4 py-2 text-sm">
-            Open solver
-          </Link>
-        </nav>
-      </header>
+      <SiteNav>
+        <Link href="/solve" className="hidden md:inline-flex btn btn-ghost px-4 py-2 text-sm">
+          Open solver
+        </Link>
+      </SiteNav>
 
       <section className="mx-auto max-w-6xl px-5 pt-6 md:pt-14 grid md:grid-cols-2 gap-6 md:gap-10 items-center">
         <div className="order-2 md:order-1 fade-up">
@@ -107,19 +95,21 @@ export default function Home() {
         </p>
         <div className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           {levels.map((l, i) => (
-            <div key={l.name} className={`glass rounded-2xl p-5 ${l.ready ? "" : "opacity-60"}`}>
+            <Link
+              key={l.name}
+              href={`/solve?method=${l.name.toLowerCase()}`}
+              className="group glass rounded-2xl p-5 transition-colors hover:bg-white/8 focus-visible:bg-white/8"
+            >
               <div className="flex items-center justify-between">
                 <span className="text-xs font-mono text-muted">Level {i + 1}</span>
-                {l.ready ? (
-                  <span className="text-[11px] font-semibold rounded-full px-2 py-0.5 bg-cube-g/20 text-[#5ee39a]">Available</span>
-                ) : (
-                  <span className="text-[11px] font-semibold rounded-full px-2 py-0.5 bg-white/10 text-muted">Coming soon</span>
-                )}
+                <span className="text-xs text-muted transition-transform group-hover:translate-x-0.5" aria-hidden>
+                  Try it →
+                </span>
               </div>
               <div className="mt-4 h-1 w-10 rounded-full" style={{ background: l.color }} />
               <h3 className="mt-3 text-lg font-semibold">{l.name}</h3>
               <p className="mt-1 text-sm text-muted">{l.sub}</p>
-            </div>
+            </Link>
           ))}
         </div>
       </section>
@@ -133,7 +123,7 @@ export default function Home() {
             Start solving →
           </Link>
         </div>
-        <footer className="mt-10 text-center text-xs text-muted pb-[env(safe-area-inset-bottom)]">
+        <footer className="mt-10 text-center text-xs text-muted pb-[calc(5rem+env(safe-area-inset-bottom))] md:pb-2">
           rulve = rubik&apos;s + solve · Built with Three.js &amp; Next.js
         </footer>
       </section>

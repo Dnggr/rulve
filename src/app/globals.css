@@ -32,11 +32,48 @@ html {
   background: var(--bg);
 }
 
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  scrollbar-color: rgba(255, 255, 255, 0.18) transparent;
+}
+
 body {
   background: var(--bg);
   color: var(--fg);
   font-family: var(--font-geist-sans), system-ui, sans-serif;
   -webkit-tap-highlight-color: transparent;
+  /* no rubber-band refresh while dragging the cube or holding the timer */
+  overscroll-behavior-y: none;
+}
+
+/* no 300 ms tap delay or double-tap zoom on controls */
+a,
+button,
+label,
+input,
+[role="button"],
+[role="tab"],
+[role="radio"] {
+  touch-action: manipulation;
+}
+button,
+[role="button"] {
+  cursor: pointer;
+}
+
+/* keyboard focus is always visible; mouse and touch stay clean */
+:focus-visible {
+  outline: 2px solid var(--cube-y);
+  outline-offset: 2px;
+  border-radius: 0.5rem;
+}
+:focus:not(:focus-visible) {
+  outline: none;
+}
+
+::selection {
+  background: rgba(255, 214, 10, 0.3);
 }
 
 /* Ambient aurora behind everything */

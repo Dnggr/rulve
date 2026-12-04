@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import CubeNet from "./CubeNet";
 import SiteNav from "./SiteNav";
 import TimesChart from "./TimesChart";
+import { StartHint, StopHint } from "./TimerPad";
 import { useSpeedTimer } from "./useSpeedTimer";
 import { applyMoves, randomScramble, solvedState } from "@/lib/cube/model";
 import { randomScrambleRS, warmSolver } from "@/lib/solver/client";
@@ -101,22 +102,20 @@ export default function TimerApp() {
 
   const hint =
     timer.phase === "idle" || timer.phase === "stopped"
-      ? inspection
-        ? "Tap (or press space) to start your 15 s inspection"
-        : "Hold space (or touch and hold) until it turns green, then let go"
+      ? <StartHint inspection={inspection} />
       : timer.phase === "inspecting"
         ? "Look at the cube. Hold to get ready"
         : timer.phase === "holding"
           ? "Keep holding…"
           : timer.phase === "ready"
             ? "Let go to start!"
-            : "Tap anywhere or press any key to stop";
+            : <StopHint />;
 
   return (
     <main className="flex-1 w-full">
       {!focus && <SiteNav active="/timer" />}
 
-      <div className="mx-auto max-w-6xl px-4 md:px-5 pb-16 md:grid md:grid-cols-[1fr_360px] md:gap-6 md:items-start">
+      <div className="mx-auto max-w-6xl px-4 md:px-5 pb-28 md:pb-16 md:grid md:grid-cols-[1fr_360px] md:gap-6 md:items-start">
         <div>
           {/* scramble */}
           {!focus && (
@@ -223,13 +222,13 @@ export default function TimerApp() {
                           <td className="font-mono">{formatSolve(s)}</td>
                           <td className="font-mono text-muted">{formatTime(averageOf(solves.slice(0, i + 1), 5))}</td>
                           <td className="text-right whitespace-nowrap">
-                            <button onClick={() => setPenalty(s.id, "+2")} className={`text-[11px] px-1.5 ${s.penalty === "+2" ? "text-[#ff8da1]" : "text-muted"}`}>
+                            <button onClick={() => setPenalty(s.id, "+2")} className={`text-xs px-2.5 py-2 ${s.penalty === "+2" ? "text-[#ff8da1]" : "text-muted"}`}>
                               +2
                             </button>
-                            <button onClick={() => setPenalty(s.id, "dnf")} className={`text-[11px] px-1.5 ${s.penalty === "dnf" ? "text-[#ff8da1]" : "text-muted"}`}>
+                            <button onClick={() => setPenalty(s.id, "dnf")} className={`text-xs px-2.5 py-2 ${s.penalty === "dnf" ? "text-[#ff8da1]" : "text-muted"}`}>
                               DNF
                             </button>
-                            <button onClick={() => remove(s.id)} className="text-[11px] px-1.5 text-muted" aria-label={`Delete solve ${i + 1}`}>
+                            <button onClick={() => remove(s.id)} className="text-xs px-2.5 py-2 text-muted hover:text-fg" aria-label={`Delete solve ${i + 1}`}>
                               ✕
                             </button>
                           </td>

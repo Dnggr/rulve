@@ -3,6 +3,27 @@
 import { formatTime } from "@/lib/timer/stats";
 import type { useSpeedTimer } from "./useSpeedTimer";
 
+export function StopHint() {
+  return (
+    <>
+      <span className="pointer-fine:hidden">Tap anywhere to stop</span>
+      <span className="pointer-coarse:hidden">Press any key to stop</span>
+    </>
+  );
+}
+
+/** How to start, worded for the device: touch screens vs keyboards. */
+export function StartHint({ inspection }: { inspection: boolean }) {
+  return (
+    <>
+      <span className="pointer-fine:hidden">{inspection ? "Tap to start your 15 seconds of looking" : "Touch and hold until it turns green, then let go"}</span>
+      <span className="pointer-coarse:hidden">
+        {inspection ? "Press space to start your 15 seconds of looking" : "Hold the space bar until it turns green, then let go"}
+      </span>
+    </>
+  );
+}
+
 /** Big timer display + touch area, going full-screen while an attempt is on. */
 export default function TimerPad({
   timer,
@@ -35,16 +56,14 @@ export default function TimerPad({
 
   const hint =
     timer.phase === "idle" || timer.phase === "stopped"
-      ? inspection
-        ? "Tap (or press space) to start your 15 s inspection"
-        : "Hold space (or touch and hold) until it turns green, then let go"
+      ? <StartHint inspection={inspection} />
       : timer.phase === "inspecting"
         ? "Plan in your head! Hold to get ready"
         : timer.phase === "holding"
           ? "Keep holding…"
           : timer.phase === "ready"
             ? "Let go to start!"
-            : "Tap anywhere or press any key to stop";
+            : <StopHint />;
 
   return (
     <section

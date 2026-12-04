@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import SiteNav from "./SiteNav";
 import { masterSolution } from "@/lib/cube/master";
 import { solveShortest, warmSolver } from "@/lib/solver/client";
 import { useEffect, useState } from "react";
@@ -47,8 +47,11 @@ export default function RulveApp() {
       if (saved.method && ["beginner", "intermediate", "advanced", "master"].includes(saved.method)) setMethod(saved.method);
       setEditor(Uint8Array.from(saved.editor, Number));
     }
-    if (window.location.hash === "#demo") {
-      setAutoDemo(true);
+    // a level card on the home page links here with ?method=…
+    const wanted = new URLSearchParams(window.location.search).get("method");
+    if (wanted && ["beginner", "intermediate", "advanced", "master"].includes(wanted)) setMethod(wanted as Method);
+    if (window.location.hash === "#demo" || wanted) {
+      if (window.location.hash === "#demo") setAutoDemo(true);
       history.replaceState(null, "", window.location.pathname);
     }
     setReady(true);
@@ -84,28 +87,32 @@ export default function RulveApp() {
     }
   };
 
+  const shown = solving?.solution.method ?? method;
+  const badge = (
+    <span
+      className={`text-[11px] font-semibold rounded-full px-2.5 py-1 ring-1 ${
+        {
+          beginner: "bg-cube-g/15 text-[#5ee39a] ring-cube-g/30",
+          intermediate: "bg-cube-y/15 text-cube-y ring-cube-y/30",
+          advanced: "bg-cube-o/15 text-cube-o ring-cube-o/30",
+          master: "bg-cube-r/20 text-[#ff8da1] ring-cube-r/40",
+        }[shown]
+      }`}
+    >
+      {{ beginner: "Beginner", intermediate: "Intermediate", advanced: "Advanced", master: "Master" }[shown]}
+    </span>
+  );
+
   return (
     <main className={`flex flex-col ${solving ? "flex-none h-[100dvh] overflow-hidden" : "flex-1 min-h-[100dvh]"}`}>
-      <header className="w-full mx-auto max-w-6xl px-4 md:px-5 pt-[max(0.9rem,env(safe-area-inset-top))] pb-2 flex items-center justify-between">
-        <Logo />
-        <div className="flex items-center gap-3">
-          <Link href="/algorithms" className="text-xs text-muted hover:text-fg">
-            Algorithms
-          </Link>
-          <span
-            className={`text-[11px] font-semibold rounded-full px-2.5 py-1 ring-1 ${
-              {
-                beginner: "bg-cube-g/15 text-[#5ee39a] ring-cube-g/30",
-                intermediate: "bg-cube-y/15 text-cube-y ring-cube-y/30",
-                advanced: "bg-cube-o/15 text-cube-o ring-cube-o/30",
-                master: "bg-cube-r/20 text-[#ff8da1] ring-cube-r/40",
-              }[solving?.solution.method ?? method]
-            }`}
-          >
-            {{ beginner: "Beginner", intermediate: "Intermediate", advanced: "Advanced", master: "Master" }[solving?.solution.method ?? method]}
-          </span>
-        </div>
-      </header>
+      {solving ? (
+        <header className="w-full mx-auto max-w-6xl px-4 md:px-5 pt-[max(0.9rem,env(safe-area-inset-top))] pb-2 flex items-center justify-between">
+          <Logo />
+          {badge}
+        </header>
+      ) : (
+        <SiteNav active="/solve">{badge}</SiteNav>
+      )}
       {error && (
         <p className="mx-4 mb-2 rounded-xl bg-[#ff3b5c]/10 ring-1 ring-[#ff3b5c]/40 p-3 text-sm" role="alert">
           {error}

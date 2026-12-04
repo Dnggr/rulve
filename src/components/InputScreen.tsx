@@ -163,17 +163,70 @@ export default function InputScreen({ editor, mirrored, onChange, onMirroredChan
   const faceBase = faceIndex(face) * 9;
   const faceIdx = ORDER.indexOf(face);
 
+  // method + solve + shortcuts: under the 3D cube on desktop, at the end of the editor on phones
+  const actions = (wide: boolean) => (
+    <>
+        <div className={`grid ${wide ? "grid-cols-4" : "grid-cols-2"} gap-1 rounded-2xl bg-black/30 p-1 ring-1 ring-white/8`} role="radiogroup" aria-label="Solving method">
+          {(
+            [
+              { id: "beginner", name: "Beginner", sub: "Layer by layer" },
+              { id: "intermediate", name: "Intermediate", sub: "4-look last layer" },
+              { id: "advanced", name: "Advanced", sub: "Full CFOP" },
+              { id: "master", name: "Master", sub: "Shortest (~20 moves)" },
+            ] as const
+          ).map((m) => (
+            <button
+              key={m.id}
+              role="radio"
+              aria-checked={method === m.id}
+              onClick={() => onMethodChange(m.id)}
+              className={`rounded-xl px-3 py-2 text-left transition ${method === m.id ? "bg-white/12 ring-1 ring-white/25" : "hover:bg-white/5"}`}
+            >
+              <span className="block text-sm font-semibold">{m.name}</span>
+              <span className="block text-[11px] text-muted">{m.sub}</span>
+            </button>
+          ))}
+        </div>
+
+        {/* once the cube is complete, the button floats so it's always in reach */}
+        <div className={filled === 54 && !wide ? "sticky z-30 bottom-[calc(4.25rem+env(safe-area-inset-bottom))]" : ""}>
+          <button className="btn btn-primary w-full py-4 text-base" onClick={trySolve}>
+            Solve my cube →
+          </button>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
+          <button className="text-muted hover:text-fg inline-flex items-center gap-1.5" onClick={randomize}>
+            <Icon.Shuffle width={15} height={15} /> Random cube
+          </button>
+          <button className="text-muted hover:text-fg inline-flex items-center gap-1.5" onClick={clear}>
+            <Icon.Eraser width={15} height={15} /> Clear all
+          </button>
+          <label className="text-muted inline-flex items-center gap-2 ml-auto cursor-pointer">
+            <input type="checkbox" checked={mirrored} onChange={(e) => setMirror(e.target.checked)} className="accent-[var(--cube-y)]" />
+            Red is on the right
+          </label>
+        </div>
+        <p className="text-[11px] text-muted -mt-2">
+          Standard cubes: yellow on top + green in front puts <b className="text-cube-o">orange</b> on the right. If yours has red there, tick the box.
+        </p>
+    </>
+  );
+
   return (
     <div className="flex-1 w-full mx-auto max-w-6xl md:grid md:grid-cols-[1fr_440px] md:gap-6 md:px-5 md:pb-6">
-      {/* 3D preview */}
-      <div className="relative h-[30vh] min-h-[220px] md:h-auto md:min-h-[560px]">
-        <CubeView ref={cube} state={editor} highlight={badSlots.size ? [...badSlots] : null} className="absolute inset-0" />
-        <div className="absolute left-4 bottom-3 text-[11px] text-muted pointer-events-none">Drag to look around</div>
-        <div className="absolute right-4 bottom-3 text-[11px] font-mono text-muted pointer-events-none">{filled}/54</div>
+      <div className="md:flex md:flex-col md:gap-4 md:sticky md:top-4 md:self-start">
+        {/* 3D preview */}
+        <div className="relative h-[30vh] min-h-[220px] md:h-[min(52vh,520px)] md:min-h-[320px]">
+          <CubeView ref={cube} state={editor} highlight={badSlots.size ? [...badSlots] : null} className="absolute inset-0" />
+          <div className="absolute left-4 bottom-3 text-[11px] text-muted pointer-events-none">Drag to look around</div>
+          <div className="absolute right-4 bottom-3 text-[11px] font-mono text-muted pointer-events-none">{filled}/54</div>
+        </div>
+        <div className="hidden md:flex flex-col gap-4 glass rounded-3xl p-5">{actions(true)}</div>
       </div>
 
       {/* editor panel */}
-      <div className="glass md:rounded-3xl rounded-t-3xl px-4 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))] md:p-5 flex flex-col gap-4">
+      <div className="glass md:rounded-3xl rounded-t-3xl px-4 pt-4 pb-[calc(5.5rem+env(safe-area-inset-bottom))] md:p-5 flex flex-col gap-4">
         <div>
           <h1 className="font-[family-name:var(--font-display)] text-xl font-bold">Enter your cube</h1>
           <p className="text-sm text-muted mt-0.5">Scan it with your camera, or copy each face by hand: pick a colour, then tap or drag over the squares.</p>
@@ -329,47 +382,7 @@ export default function InputScreen({ editor, mirrored, onChange, onMirroredChan
           </button>
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-1 rounded-2xl bg-black/30 p-1 ring-1 ring-white/8" role="radiogroup" aria-label="Solving method">
-          {(
-            [
-              { id: "beginner", name: "Beginner", sub: "Layer by layer" },
-              { id: "intermediate", name: "Intermediate", sub: "4-look last layer" },
-              { id: "advanced", name: "Advanced", sub: "Full CFOP" },
-              { id: "master", name: "Master", sub: "Shortest (~20 moves)" },
-            ] as const
-          ).map((m) => (
-            <button
-              key={m.id}
-              role="radio"
-              aria-checked={method === m.id}
-              onClick={() => onMethodChange(m.id)}
-              className={`rounded-xl px-3 py-2 text-left transition ${method === m.id ? "bg-white/12 ring-1 ring-white/25" : "hover:bg-white/5"}`}
-            >
-              <span className="block text-sm font-semibold">{m.name}</span>
-              <span className="block text-[11px] text-muted">{m.sub}</span>
-            </button>
-          ))}
-        </div>
-
-        <button className="btn btn-primary w-full py-4 text-base" onClick={trySolve}>
-          Solve my cube →
-        </button>
-
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
-          <button className="text-muted hover:text-fg inline-flex items-center gap-1.5" onClick={randomize}>
-            <Icon.Shuffle width={15} height={15} /> Random cube
-          </button>
-          <button className="text-muted hover:text-fg inline-flex items-center gap-1.5" onClick={clear}>
-            <Icon.Eraser width={15} height={15} /> Clear all
-          </button>
-          <label className="text-muted inline-flex items-center gap-2 ml-auto cursor-pointer">
-            <input type="checkbox" checked={mirrored} onChange={(e) => setMirror(e.target.checked)} className="accent-[var(--cube-y)]" />
-            Red is on the right
-          </label>
-        </div>
-        <p className="text-[11px] text-muted -mt-2">
-          Standard cubes: yellow on top + green in front puts <b className="text-cube-o">orange</b> on the right. If yours has red there, tick the box.
-        </p>
+        <div className="md:hidden flex flex-col gap-4">{actions(false)}</div>
       </div>
 
       {scanOpen && (

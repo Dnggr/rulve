@@ -199,7 +199,7 @@ export default function AlgorithmsApp() {
         </section>
 
         {/* library */}
-        <div className="px-4 md:px-0 pb-16">
+        <div className="px-4 md:px-0 pb-28 md:pb-16">
           <h1 className="font-[family-name:var(--font-display)] text-3xl font-bold mt-6 md:mt-2">Algorithms</h1>
           <p className="text-muted text-sm mt-1">Tap any algorithm to watch it solve its case. Yellow is on top, like in the solver.</p>
 
