@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import CubeView, { type CubeViewHandle } from "./CubeView";
 import LastLayerDiagram from "./LastLayerDiagram";
 import F2LDiagram from "./F2LDiagram";
@@ -28,12 +28,6 @@ function CaseDiagram({ alg, size, pre }: { alg: Algorithm; size: number; pre?: s
 }
 
 const LEVELS: Level[] = ["Beginner", "Intermediate", "Advanced"];
-const LEVEL_STYLE: Record<Level, string> = {
-  Beginner: "bg-cube-g/20 text-[#5ee39a]",
-  Intermediate: "bg-cube-y/20 text-cube-y",
-  Advanced: "bg-cube-o/20 text-cube-o",
-};
-
 /** CFOP explained simply, the way you'd tell a 10-year-old. */
 const CFOP_STEPS = [
   {
@@ -64,8 +58,12 @@ const CFOP_STEPS = [
 
 function CfopExplainer() {
   return (
-    <section className="mt-6 glass rounded-3xl p-4 md:p-5">
-      <h2 className="font-semibold text-lg">How CFOP works, in simple words</h2>
+    <details open className="group mt-6 glass rounded-3xl p-4 md:p-5">
+      <summary className="cursor-pointer list-none flex items-center justify-between gap-3 [&::-webkit-details-marker]:hidden">
+        <h2 className="font-semibold text-lg">How CFOP works, in simple words</h2>
+        <span className="text-xs text-cube-y shrink-0 group-open:hidden">Show</span>
+        <span className="text-xs text-muted shrink-0 hidden group-open:inline">Hide</span>
+      </summary>
       <p className="text-sm text-muted mt-1">
         CFOP is the method most speedcubers use. It has four steps, one for each letter. Instead of solving one piece at a time, you solve bigger chunks at once.
       </p>
@@ -85,11 +83,46 @@ function CfopExplainer() {
         <span className="text-fg font-semibold">Tip for learning:</span> you don&apos;t need all 78 last-layer algorithms on day one. Keep using the 4-look last layer from
         Intermediate, and swap in a new full OLL or PLL each week. Start with F2L: it saves the most moves and it&apos;s all about understanding, not memorising.
       </p>
-    </section>
+    </details>
   );
 }
 
 const SPEEDS = [650, 380, 200];
+const STORE = "rulve:algs:v1";
+/** Short section name for the jump chips: "OLL, step 1: yellow cross" -> "Yellow cross", "Full PLL: finish…" -> "Full PLL". */
+const chipLabel = (title: string) => {
+  const [head, tail] = title.split(": ");
+  const t = head.includes("step") && tail ? tail : head;
+  return t[0].toUpperCase() + t.slice(1);
+};
+const levelOf = (a: Algorithm) => GROUPS.find((g) => g.id === a.group)!.level;
+
+function AlgCard({ alg, selected, learned, onSelect, onToggle }: { alg: Algorithm; selected: boolean; learned: boolean; onSelect: () => void; onToggle: () => void }) {
+  return (
+    <div className={`relative glass rounded-2xl transition ${selected ? "ring-2 ring-cube-y" : "hover:bg-white/8"}`}>
+      <button onClick={onSelect} className="w-full h-full text-left p-3.5 pr-12 flex gap-3 rounded-2xl" aria-label={`Watch ${alg.name}`}>
+        <CaseDiagram alg={alg} size={78} />
+        <span className="min-w-0">
+          <span className="block font-semibold">{alg.name}</span>
+          <span className="block font-mono text-[12px] text-cube-y/90 mt-0.5 break-words">{alg.moves}</span>
+          <span className="block text-xs text-muted mt-1.5 leading-snug">{alg.recognize}</span>
+          {alg.tip && <span className="block text-[11px] text-white/50 mt-1 italic">{alg.tip}</span>}
+        </span>
+      </button>
+      <button
+        onClick={onToggle}
+        aria-pressed={learned}
+        aria-label={learned ? `${alg.name}: learned. Tap to unmark` : `Mark ${alg.name} as learned`}
+        title={learned ? "Learned. Click to unmark" : "Mark as learned"}
+        className={`absolute top-2 right-2 w-9 h-9 rounded-full grid place-items-center ring-1 transition ${
+          learned ? "bg-cube-g/25 ring-cube-g/60 text-[#5ee39a]" : "ring-white/15 text-white/25 hover:text-fg hover:ring-white/40"
+        }`}
+      >
+        <Icon.Check width={16} height={16} />
+      </button>
+    </div>
+  );
+}
 
 export default function AlgorithmsApp() {
   const cube = useRef<CubeViewHandle>(null);
@@ -101,6 +134,32 @@ export default function AlgorithmsApp() {
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState(1);
   const runId = useRef(0);
+  const [query, setQuery] = useState("");
+  const [learned, setLearned] = useState<string[]>([]);
+  const [loaded, setLoaded] = useState(false);
+
+  useEffect(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(STORE) ?? "null") as { learned?: string[] } | null;
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- loading saved data once on mount
+      if (saved?.learned) setLearned(saved.learned);
+    } catch {}
+    setLoaded(true);
+  }, []);
+  useEffect(() => {
+    if (loaded) localStorage.setItem(STORE, JSON.stringify({ learned }));
+  }, [learned, loaded]);
+  const toggleLearned = (id: string) => setLearned((l) => (l.includes(id) ? l.filter((x) => x !== id) : [...l, id]));
+
+  const q = query.trim().toLowerCase();
+  const results = useMemo(() => {
+    if (!q) return [];
+    const plain = (t: string) => t.toLowerCase().replace(/[\s()]/g, "");
+    return ALGORITHMS.filter((a) => a.name.toLowerCase().includes(q) || (a.family ?? "").toLowerCase().includes(q) || plain(a.moves).includes(plain(q)));
+  }, [q]);
+  const levelAlgs = useMemo(() => ALGORITHMS.filter((a) => levelOf(a) === level), [level]);
+  const levelLearned = levelAlgs.filter((a) => learned.includes(a.id)).length;
+  const levelGroups = GROUPS.filter((g) => g.level === level);
 
   // current cube state shown = case + first `pos` moves
   const shown = useMemo(() => applyMoves(start, moves.slice(0, pos)), [start, moves, pos]);
@@ -171,7 +230,16 @@ export default function AlgorithmsApp() {
                 </button>
               ))}
             </div>
-            <div className="flex items-center gap-2 mt-3">
+            <p className="text-xs text-muted mt-2 min-h-[1rem]" aria-live="polite">
+              {pos < moves.length ? (
+                <>
+                  <span className="font-mono font-semibold text-cube-y">{moves[pos]}</span> {describeMove(moves[pos])}
+                </>
+              ) : (
+                "Done. That case is solved."
+              )}
+            </p>
+            <div className="flex items-center gap-2 mt-2">
               <button className="btn btn-ghost w-10 h-10" onClick={() => stepTo(pos - 1)} disabled={pos === 0 || playing} aria-label="Previous move">
                 <Icon.Prev width={18} height={18} />
               </button>
@@ -194,70 +262,127 @@ export default function AlgorithmsApp() {
                 ))}
               </div>
             </div>
-            <p className="hidden md:block text-xs text-muted mt-3 leading-relaxed">{selected.recognize}</p>
+            <div className="hidden md:block mt-4 border-t border-white/8 pt-3">
+              <p className="text-xs font-semibold">How to spot it</p>
+              <p className="text-xs text-muted mt-1 leading-relaxed">{selected.recognize}</p>
+              {selected.tip && <p className="text-xs text-white/50 mt-1 italic">{selected.tip}</p>}
+              <button
+                onClick={() => toggleLearned(selected.id)}
+                aria-pressed={learned.includes(selected.id)}
+                className={`btn w-full mt-3 py-2 text-xs ${learned.includes(selected.id) ? "bg-cube-g/20 text-[#5ee39a] ring-1 ring-cube-g/50" : "btn-ghost"}`}
+              >
+                <Icon.Check width={14} height={14} />
+                {learned.includes(selected.id) ? "Learned" : "Mark as learned"}
+              </button>
+            </div>
           </div>
         </section>
 
         {/* library */}
         <div className="px-4 md:px-0 pb-28 md:pb-16">
           <h1 className="font-[family-name:var(--font-display)] text-3xl font-bold mt-6 md:mt-2">Algorithms</h1>
-          <p className="text-muted text-sm mt-1">Tap any algorithm to watch it solve its case. Yellow is on top, like in the solver.</p>
+          <p className="text-muted text-sm mt-1">Tap any algorithm to watch it solve its case. Tick the ones you know. Yellow is on top, like in the solver.</p>
 
-          <div className="mt-5 grid grid-cols-3 gap-1 rounded-2xl bg-black/30 p-1 ring-1 ring-white/8" role="tablist" aria-label="Level">
-            {LEVELS.map((l) => (
-              <button
-                key={l}
-                role="tab"
-                aria-selected={level === l}
-                onClick={() => setLevel(l)}
-                className={`rounded-xl py-2 text-sm font-semibold transition ${level === l ? "bg-white/12 ring-1 ring-white/25" : "text-muted hover:text-fg"}`}
-              >
-                {l}
-              </button>
-            ))}
+          <div className="relative mt-4">
+            <input
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search by name or moves, like Sune or R U R'"
+              aria-label="Search algorithms"
+              className="w-full rounded-2xl bg-black/30 ring-1 ring-white/10 focus:ring-cube-y/60 outline-none px-4 py-3 text-sm placeholder:text-muted"
+            />
           </div>
 
-          {level === "Advanced" && <CfopExplainer />}
-          {level !== "Beginner" && <Quiz key={level} level={level} />}
-
-          {GROUPS.filter((g) => g.level === level).map((g) => {
-            const algs = algsInGroup(g.id);
-            const families = [...new Set(algs.map((a) => a.family ?? ""))];
-            return (
-              <section key={g.id} className="mt-10">
-                <div className="flex items-center gap-2">
-                  <span className={`text-[10px] uppercase tracking-wider font-bold rounded-md px-1.5 py-0.5 ${LEVEL_STYLE[g.level]}`}>{g.level}</span>
-                  <h2 className="font-semibold text-lg">{g.title}</h2>
-                  <span className="text-xs text-muted ml-auto">{algs.length}</span>
+          {q ? (
+            <section className="mt-6">
+              <h2 className="font-semibold text-lg">
+                {results.length} {results.length === 1 ? "match" : "matches"} for &ldquo;{query.trim()}&rdquo;
+              </h2>
+              {results.length === 0 ? (
+                <p className="text-sm text-muted mt-2">
+                  Nothing matches. Try a shorter name, or part of the moves.{" "}
+                  <button className="text-cube-y" onClick={() => setQuery("")}>
+                    Clear the search
+                  </button>
+                </p>
+              ) : (
+                <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                  {results.slice(0, 40).map((a) => (
+                    <AlgCard key={a.id} alg={a} selected={a.id === selected.id} learned={learned.includes(a.id)} onSelect={() => select(a)} onToggle={() => toggleLearned(a.id)} />
+                  ))}
                 </div>
-                <p className="text-sm text-muted mt-1">{g.about}</p>
-                {families.map((fam) => (
-                  <div key={fam}>
-                    {fam && <h3 className="mt-5 text-xs uppercase tracking-wider font-semibold text-muted">{fam}</h3>}
-                    <div className="mt-3 grid gap-3 sm:grid-cols-2">
-                      {algs
-                        .filter((a) => (a.family ?? "") === fam)
-                        .map((a) => (
-                          <button
-                            key={a.id}
-                            onClick={() => select(a)}
-                            className={`text-left glass rounded-2xl p-3.5 flex gap-3 transition ${a.id === selected.id ? "ring-2 ring-cube-y" : "hover:bg-white/8"}`}
-                          >
-                            <CaseDiagram alg={a} size={78} />
-                            <span className="min-w-0">
-                              <span className="block font-semibold">{a.name}</span>
-                              <span className="block font-mono text-[12px] text-cube-y/90 mt-0.5 break-words">{a.moves}</span>
-                              <span className="block text-xs text-muted mt-1.5 leading-snug">{a.recognize}</span>
-                              {a.tip && <span className="block text-[11px] text-white/50 mt-1 italic">{a.tip}</span>}
-                            </span>
-                          </button>
-                        ))}
-                    </div>
-                  </div>
+              )}
+              {results.length > 40 && <p className="text-xs text-muted mt-3">Showing the first 40. Type more to narrow it down.</p>}
+            </section>
+          ) : (
+            <>
+              <div className="mt-4 grid grid-cols-3 gap-1 rounded-2xl bg-black/30 p-1 ring-1 ring-white/8" role="tablist" aria-label="Level">
+                {LEVELS.map((l) => (
+                  <button
+                    key={l}
+                    role="tab"
+                    aria-selected={level === l}
+                    onClick={() => setLevel(l)}
+                    className={`rounded-xl py-2 text-sm font-semibold transition ${level === l ? "bg-white/12 ring-1 ring-white/25" : "text-muted hover:text-fg"}`}
+                  >
+                    {l}
+                  </button>
                 ))}
-              </section>
-            );
-          })}
+              </div>
+
+              <div className="mt-4 flex items-center gap-3">
+                <div className="flex-1 h-2 rounded-full bg-white/8 overflow-hidden" aria-hidden>
+                  <div className="h-full rounded-full bg-cube-g transition-[width] duration-300" style={{ width: `${(levelLearned / levelAlgs.length) * 100}%` }} />
+                </div>
+                <p className="text-xs text-muted shrink-0">
+                  <span className="text-fg font-semibold">{levelLearned}</span> of {levelAlgs.length} learned
+                </p>
+              </div>
+
+              {levelGroups.length > 1 && (
+                <nav className="mt-4 flex flex-wrap gap-1.5" aria-label="Jump to a section">
+                  {levelGroups.map((g) => (
+                    <a key={g.id} href={`#${g.id}`} className="text-xs px-3 py-1.5 rounded-full ring-1 ring-white/10 text-muted hover:text-fg hover:ring-white/30">
+                      {chipLabel(g.title)} <span className="text-white/40 ml-1">{algsInGroup(g.id).length}</span>
+                    </a>
+                  ))}
+                </nav>
+              )}
+
+              {level === "Advanced" && <CfopExplainer />}
+              {level !== "Beginner" && <Quiz key={level} level={level} />}
+
+              {levelGroups.map((g) => {
+                const algs = algsInGroup(g.id);
+                const families = [...new Set(algs.map((a) => a.family ?? ""))];
+                const known = algs.filter((a) => learned.includes(a.id)).length;
+                return (
+                  <section key={g.id} id={g.id} className="mt-10 scroll-mt-[calc(22vh+8rem)] md:scroll-mt-6">
+                    <div className="flex items-baseline gap-2">
+                      <h2 className="font-semibold text-lg">{g.title}</h2>
+                      <span className="text-xs text-muted ml-auto shrink-0">
+                        {known}/{algs.length} learned
+                      </span>
+                    </div>
+                    <p className="text-sm text-muted mt-1">{g.about}</p>
+                    {families.map((fam) => (
+                      <div key={fam}>
+                        {fam && <h3 className="mt-5 text-sm font-semibold text-muted">{fam}</h3>}
+                        <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                          {algs
+                            .filter((a) => (a.family ?? "") === fam)
+                            .map((a) => (
+                              <AlgCard key={a.id} alg={a} selected={a.id === selected.id} learned={learned.includes(a.id)} onSelect={() => select(a)} onToggle={() => toggleLearned(a.id)} />
+                            ))}
+                        </div>
+                      </div>
+                    ))}
+                  </section>
+                );
+              })}
+            </>
+          )}
         </div>
       </div>
     </main>
@@ -338,19 +463,26 @@ function Quiz({ level }: { level: Level }) {
       <div className="flex items-center justify-between gap-2 flex-wrap">
         <div>
           <h2 className="font-semibold text-lg">Recognition quiz</h2>
-          <p className="text-xs text-muted">Spot the case from a top view, from any angle.</p>
+          <p className="text-xs text-muted">You see a case from the top, at a random angle. Pick the algorithm that solves it.</p>
         </div>
-        <div className="flex gap-1 rounded-xl bg-black/30 p-1">
-          {sets.map((q) => (
-            <button
-              key={q.label}
-              onClick={() => start(q)}
-              className={`text-xs font-semibold px-3 py-1.5 rounded-lg ${set === q ? "bg-white/15" : "text-muted hover:text-fg"}`}
-            >
-              {q.label}
-            </button>
-          ))}
-        </div>
+        {set && (
+          <button className="text-xs text-muted hover:text-fg underline" onClick={() => setSet(null)}>
+            End quiz
+          </button>
+        )}
+      </div>
+      <div className="mt-3 flex flex-wrap gap-2">
+        {sets.map((q) => (
+          <button
+            key={q.label}
+            onClick={() => start(q)}
+            aria-pressed={set === q}
+            className={`btn px-4 py-2.5 text-sm ${set === q ? "bg-cube-y/15 text-cube-y ring-1 ring-cube-y/50" : "btn-ghost"}`}
+          >
+            {set ? q.label : `Start: ${q.label}`}
+            <span className="text-xs font-normal opacity-70">{q.pool().length} cases</span>
+          </button>
+        ))}
       </div>
 
       {set && round && (

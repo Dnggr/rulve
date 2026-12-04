@@ -24,7 +24,7 @@ export interface Algorithm {
 }
 
 export const GROUPS: { id: AlgGroup; title: string; level: Level; about: string }[] = [
-  { id: "beginner", title: "Beginner method", level: "Beginner", about: "The six algorithms of the layer-by-layer method." },
+  { id: "beginner", title: "Beginner method", level: "Beginner", about: "The seven algorithms of the layer-by-layer method." },
   {
     id: "oll-edges",
     title: "OLL, step 1: yellow cross",

@@ -6,6 +6,7 @@ import CubeView, { type CubeViewHandle } from "./CubeView";
 import F2LDiagram from "./F2LDiagram";
 import LastLayerDiagram from "./LastLayerDiagram";
 import SiteNav from "./SiteNav";
+import { Icon } from "./ui";
 import TimerPad from "./TimerPad";
 import { useSpeedTimer } from "./useSpeedTimer";
 import { algsInGroup, type AlgGroup, type Algorithm } from "@/lib/cube/algorithms";
@@ -28,22 +29,23 @@ export default function TrainApp() {
       <SiteNav active="/train" />
       <div className="mx-auto max-w-6xl px-4 md:px-5 pb-28 md:pb-16">
         <h1 className="font-[family-name:var(--font-display)] text-3xl font-bold mt-4">Train</h1>
-        <p className="text-sm text-muted mt-1">Practise the parts that make you fast. Everything is saved on this device only.</p>
-        <div className="mt-4 grid grid-cols-2 gap-1 rounded-2xl bg-black/30 p-1 ring-1 ring-white/8 max-w-md" role="tablist">
+        <p className="text-sm text-muted mt-1">Short drills for the parts of a solve that make you fast. Your times are saved on this device only.</p>
+        <div className="mt-4 grid grid-cols-2 gap-2 max-w-2xl" role="tablist" aria-label="Trainer">
           {(
             [
-              ["cases", "Case trainer"],
-              ["cross", "Cross trainer"],
+              ["cases", "Case trainer", "Drill one algorithm at a time against the clock"],
+              ["cross", "Cross trainer", "Plan the white cross in your head, then build it"],
             ] as const
-          ).map(([id, label]) => (
+          ).map(([id, label, sub]) => (
             <button
               key={id}
               role="tab"
               aria-selected={tab === id}
               onClick={() => setTab(id)}
-              className={`rounded-xl py-2 text-sm font-semibold ${tab === id ? "bg-white/12 ring-1 ring-white/25" : "text-muted hover:text-fg"}`}
+              className={`text-left rounded-2xl p-3 md:p-4 ring-1 transition ${tab === id ? "bg-cube-y/10 ring-cube-y/60" : "glass ring-white/10 hover:bg-white/8"}`}
             >
-              {label}
+              <span className={`block text-sm md:text-base font-semibold ${tab === id ? "text-cube-y" : ""}`}>{label}</span>
+              <span className="block text-xs text-muted mt-0.5 leading-snug">{sub}</span>
             </button>
           ))}
         </div>
@@ -57,11 +59,33 @@ export default function TrainApp() {
 /* Case trainer                                                             */
 /* ------------------------------------------------------------------------ */
 
-const SETS: { id: "pll" | "oll" | "f2l"; label: string; group: AlgGroup }[] = [
-  { id: "pll", label: "PLL · 21", group: "pll" },
-  { id: "oll", label: "OLL · 57", group: "oll" },
-  { id: "f2l", label: "F2L · 41", group: "f2l" },
+const SETS: { id: "pll" | "oll" | "f2l"; label: string; sub: string; group: AlgGroup }[] = [
+  { id: "pll", label: "PLL", sub: "Finish the cube · 21 cases", group: "pll" },
+  { id: "oll", label: "OLL", sub: "Make the top yellow · 57 cases", group: "oll" },
+  { id: "f2l", label: "F2L", sub: "Corner and edge pairs · 41 cases", group: "f2l" },
 ];
+
+/** Collapsible "how it works" box, open until the user has some attempts. */
+function HowTo({ title, open, onToggle, steps }: { title: string; open: boolean; onToggle: () => void; steps: React.ReactNode[] }) {
+  return (
+    <div className="glass rounded-2xl text-sm">
+      <button className="w-full flex items-center justify-between gap-3 px-4 py-3 text-left" onClick={onToggle} aria-expanded={open}>
+        <span className="font-semibold">{title}</span>
+        <span className="text-xs text-cube-y shrink-0">{open ? "Hide" : "Show"}</span>
+      </button>
+      {open && (
+        <ol className="px-4 pb-4 -mt-1 space-y-2">
+          {steps.map((st, i) => (
+            <li key={i} className="flex gap-3 text-muted leading-relaxed">
+              <span className="shrink-0 w-6 h-6 rounded-full bg-white/10 text-fg text-xs font-semibold grid place-items-center">{i + 1}</span>
+              <span>{st}</span>
+            </li>
+          ))}
+        </ol>
+      )}
+    </div>
+  );
+}
 const CASE_STORE = "rulve:train:v1";
 interface CaseSaved {
   set: "pll" | "oll" | "f2l";
@@ -87,8 +111,10 @@ function CaseTrainer() {
   const [saved, setSaved] = useState<CaseSaved>({ set: "pll", off: [], times: {} });
   const [loaded, setLoaded] = useState(false);
   const [current, setCurrent] = useState<{ alg: Algorithm; state: CubeState; setup: string[] } | null>(null);
-  const [done, setDone] = useState<{ ms: number } | null>(null);
+  const [done, setDone] = useState<{ ms: number; best: boolean } | null>(null);
   const [peek, setPeek] = useState(false);
+  const [help, setHelp] = useState<boolean | null>(null); // null = decide from whether there are times yet
+  const [confirmReset, setConfirmReset] = useState(false);
   const lastId = useRef<string | null>(null);
 
   useEffect(() => {
@@ -109,15 +135,16 @@ function CaseTrainer() {
   const pool = useMemo(() => all.filter((a) => !saved.off.includes(`${set.id}:${a.family}`)), [all, saved.off, set.id]);
 
   /** Choose the next case: unseen ones first, then mostly the slowest ones. */
-  const nextCase = useCallback(async () => {
+  const nextCase = useCallback(async (wanted?: Algorithm) => {
     setDone(null);
     setPeek(false);
     setCurrent(null);
     const candidates = pool.length > 1 ? pool.filter((a) => a.id !== lastId.current) : pool;
-    if (!candidates.length) return;
+    if (!candidates.length && !wanted) return;
     const unseen = candidates.filter((a) => !saved.times[a.id]?.length);
     let alg: Algorithm;
-    if (unseen.length) alg = pick(unseen);
+    if (wanted) alg = wanted;
+    else if (unseen.length) alg = pick(unseen);
     else {
       const slowFirst = [...candidates].sort((a, b) => avg(saved.times[b.id])! - avg(saved.times[a.id])!);
       alg = Math.random() < 0.6 ? pick(slowFirst.slice(0, Math.max(1, Math.ceil(slowFirst.length / 3)))) : pick(candidates);
@@ -146,10 +173,11 @@ function CaseTrainer() {
   const onDone = useCallback(
     (ms: number) => {
       if (!current) return;
-      setDone({ ms });
+      const before = saved.times[current.alg.id] ?? [];
+      setDone({ ms, best: before.length > 0 && ms < Math.min(...before) });
       setSaved((s) => ({ ...s, times: { ...s.times, [current.alg.id]: [...(s.times[current.alg.id] ?? []), ms].slice(-5) } }));
     },
-    [current],
+    [current, saved.times],
   );
   const timer = useSpeedTimer({ inspection: false, onDone, enabled: !!current && !done });
 
@@ -161,53 +189,97 @@ function CaseTrainer() {
       return all.some((a) => !off.includes(`${set.id}:${a.family}`)) ? { ...s, off } : s;
     });
 
+  const seenCount = all.filter((a) => saved.times[a.id]?.length).length;
   const seen = all.filter((a) => saved.times[a.id]?.length).sort((a, b) => avg(saved.times[b.id])! - avg(saved.times[a.id])!);
 
   return (
     <div className="mt-6 md:grid md:grid-cols-[1fr_340px] md:gap-6 md:items-start">
       <div>
-        <div className="flex flex-wrap gap-1.5">
+        <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label="What to practise">
           {SETS.map((s) => (
             <button
               key={s.id}
+              role="radio"
+              aria-checked={saved.set === s.id}
               onClick={() => setSaved((x) => ({ ...x, set: s.id }))}
-              className={`text-xs font-semibold px-3 py-1.5 rounded-lg ring-1 ${saved.set === s.id ? "bg-white/15 ring-white/25" : "ring-white/10 text-muted hover:text-fg"}`}
+              className={`text-left rounded-xl px-3 py-2 ring-1 transition ${saved.set === s.id ? "bg-white/12 ring-white/30" : "ring-white/10 text-muted hover:text-fg"}`}
             >
-              {s.label}
+              <span className="block text-sm font-semibold">{s.label}</span>
+              <span className="hidden sm:block text-[11px] leading-snug opacity-80">{s.sub}</span>
+              <span className="block sm:hidden text-[11px] opacity-80">{s.sub.split(" · ")[1]}</span>
             </button>
           ))}
         </div>
         {families.length > 1 && (
-          <div className="flex flex-wrap gap-1.5 mt-3">
-            {families.map((f) => {
-              const on = !saved.off.includes(`${set.id}:${f}`);
-              return (
-                <button
-                  key={f}
-                  onClick={() => toggleFamily(f)}
-                  aria-pressed={on}
-                  className={`text-[11px] px-2.5 py-1 rounded-full ring-1 ${on ? "bg-cube-y/15 ring-cube-y/40 text-cube-y" : "ring-white/10 text-muted line-through"}`}
-                >
-                  {f}
+          <details className="group mt-3 glass rounded-2xl px-4 py-3 text-sm">
+            <summary className="cursor-pointer list-none flex items-center justify-between gap-3 [&::-webkit-details-marker]:hidden">
+              <span>
+                Practising <span className="font-semibold">{pool.length}</span> of {all.length} cases
+              </span>
+              <span className="text-xs text-cube-y shrink-0 group-open:hidden">Choose groups</span>
+              <span className="text-xs text-cube-y shrink-0 hidden group-open:inline">Done</span>
+            </summary>
+            <p className="mt-3 text-xs text-muted leading-relaxed">Cases you haven&apos;t tried come first. After that, your slowest ones come up more often.</p>
+            <div className="flex items-center gap-2 mt-2 text-xs text-muted">
+              <span>Tap a group to switch it off.</span>
+              {saved.off.some((k) => k.startsWith(`${set.id}:`)) && (
+                <button className="text-cube-y ml-auto" onClick={() => setSaved((x) => ({ ...x, off: x.off.filter((k) => !k.startsWith(`${set.id}:`)) }))}>
+                  Turn all on
                 </button>
-              );
-            })}
-          </div>
+              )}
+            </div>
+            <div className="flex flex-wrap gap-1.5 mt-2">
+              {families.map((f) => {
+                const on = !saved.off.includes(`${set.id}:${f}`);
+                return (
+                  <button
+                    key={f}
+                    onClick={() => toggleFamily(f)}
+                    aria-pressed={on}
+                    className={`inline-flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-full ring-1 ${on ? "bg-cube-y/15 ring-cube-y/40 text-cube-y" : "ring-white/10 text-muted"}`}
+                  >
+                    {on && <Icon.Check width={12} height={12} />}
+                    {f}
+                  </button>
+                );
+              })}
+            </div>
+          </details>
         )}
-        <p className="text-xs text-muted mt-2">
-          Practising {pool.length} of {all.length} cases. Cases you haven&apos;t tried come first, then the slow ones come up more often.
-        </p>
+        <div className="mt-4">
+          <HowTo
+            title="How the case trainer works"
+            open={help ?? (loaded && seenCount === 0)}
+            onToggle={() => setHelp(!(help ?? (loaded && seenCount === 0)))}
+            steps={[
+              "Start with a solved cube. Hold it with yellow on top and green facing you.",
+              "Do the set-up moves below. Your cube now shows the same case as the picture.",
+              <>
+                <span className="pointer-fine:hidden">Touch and hold the timer</span>
+                <span className="pointer-coarse:hidden">Hold the space bar</span>, let go when it turns green, solve the case, then stop the timer.
+              </>,
+              "Can't remember the algorithm? Show it, or skip to another case. Nothing is recorded until you stop the timer.",
+            ]}
+          />
+        </div>
 
         <section className="glass rounded-3xl p-4 mt-4 flex gap-4 items-center">
           <div className="flex-1 min-w-0">
-            <p className="text-[10px] uppercase tracking-wider text-muted mb-1">Set up · start from a solved cube, yellow on top, green in front</p>
+            <p className="text-xs text-muted mb-1">
+              <span className="text-fg font-semibold">Set-up moves.</span> From a solved cube, yellow on top, green in front.
+            </p>
             <p className="font-mono text-base md:text-lg leading-relaxed break-words min-h-[3.5rem]">
               {current ? current.setup.join(" ") : <span className="text-muted text-sm">Picking a case…</span>}
             </p>
             {current && !done && (
-              <button className="text-xs text-cube-y mt-2" onClick={() => setPeek((p) => !p)}>
-                {peek ? "Hide the algorithm" : "Forgot it? Show the algorithm"}
-              </button>
+              <div className="flex flex-wrap gap-2 mt-2">
+                <button className="btn btn-ghost px-3 py-1.5 text-xs" onClick={() => setPeek((p) => !p)} aria-expanded={peek}>
+                  {peek ? "Hide the algorithm" : "Show the algorithm"}
+                </button>
+                <button className="btn btn-ghost px-3 py-1.5 text-xs" onClick={() => nextCase()}>
+                  Skip this case
+                </button>
+              </div>
             )}
             {current && (peek || done) && (
               <p className="text-sm mt-2">
@@ -227,12 +299,18 @@ function CaseTrainer() {
           <TimerPad timer={timer} inspection={false} disabledText={!current ? "Getting the next case ready…" : done ? " " : undefined}>
             {done && current && (
               <div className="mt-2 text-sm">
+                {done.best && <p className="font-semibold text-[#5ee39a] pop">Your fastest {current.alg.name} yet!</p>}
                 <p>
                   Your average on <span className="font-semibold">{current.alg.name}</span>: {formatTime(avg(saved.times[current.alg.id]))}
                 </p>
-                <button className="btn btn-primary px-6 py-2.5 mt-3 text-sm" onClick={nextCase}>
-                  Next case →
-                </button>
+                <div className="flex flex-wrap justify-center gap-2 mt-3">
+                  <button className="btn btn-primary px-6 py-2.5 text-sm" onClick={() => nextCase()}>
+                    Next case
+                  </button>
+                  <button className="btn btn-ghost px-4 py-2.5 text-sm" onClick={() => nextCase(current.alg)}>
+                    Same one again
+                  </button>
+                </div>
               </div>
             )}
           </TimerPad>
@@ -241,28 +319,62 @@ function CaseTrainer() {
 
       <aside className="mt-6 md:mt-0 glass rounded-2xl p-3">
         <div className="flex items-center justify-between">
-          <h2 className="text-sm font-semibold">Your slowest {set.id.toUpperCase()} cases</h2>
+          <h2 className="text-sm font-semibold">Your slowest {set.label} cases</h2>
           <span className="text-[11px] text-muted">
-            {seen.length}/{all.length} tried
+            {seen.length} of {all.length} tried
           </span>
         </div>
+        <div className="mt-2 h-1.5 rounded-full bg-white/8 overflow-hidden" aria-hidden>
+          <div className="h-full rounded-full bg-cube-g transition-[width] duration-300" style={{ width: `${(seen.length / all.length) * 100}%` }} />
+        </div>
         {seen.length === 0 ? (
-          <p className="text-xs text-muted mt-2">Solve a few cases and your weakest ones will show up here.</p>
+          <p className="text-xs text-muted mt-3 leading-relaxed">Time a few cases and the ones that slow you down will be listed here, slowest first, so you know what to work on.</p>
         ) : (
-          <ul className="mt-2 divide-y divide-white/5">
-            {seen.slice(0, 10).map((a) => (
-              <li key={a.id} className="flex items-center gap-3 py-2">
-                {set.id === "f2l" ? (
-                  <F2LDiagram state={applyMoves(SOLVED, invertAlg(parseAlg(a.moves)))} size={40} />
-                ) : (
-                  <LastLayerDiagram state={applyMoves(SOLVED, invertAlg(parseAlg(a.moves)))} mode={set.id} size={40} />
-                )}
-                <span className="flex-1 text-sm">{a.name}</span>
-                <span className="font-mono text-sm">{formatTime(avg(saved.times[a.id]))}</span>
-                <span className="text-[10px] text-muted w-6 text-right">×{saved.times[a.id].length}</span>
-              </li>
-            ))}
-          </ul>
+          <>
+            <ul className="mt-2 divide-y divide-white/5">
+              {seen.slice(0, 10).map((a) => (
+                <li key={a.id} className="flex items-center gap-3 py-2">
+                  {set.id === "f2l" ? (
+                    <F2LDiagram state={applyMoves(SOLVED, invertAlg(parseAlg(a.moves)))} size={40} />
+                  ) : (
+                    <LastLayerDiagram state={applyMoves(SOLVED, invertAlg(parseAlg(a.moves)))} mode={set.id} size={40} />
+                  )}
+                  <span className="flex-1 min-w-0">
+                    <span className="block text-sm truncate">{a.name}</span>
+                    <span className="block text-[11px] text-muted">
+                      {saved.times[a.id].length} {saved.times[a.id].length === 1 ? "try" : "tries"}
+                    </span>
+                  </span>
+                  <span className="font-mono text-sm">{formatTime(avg(saved.times[a.id]))}</span>
+                  <button className="btn btn-ghost px-2.5 py-1.5 text-xs" onClick={() => nextCase(a)} aria-label={`Practise ${a.name} now`}>
+                    Practise
+                  </button>
+                </li>
+              ))}
+            </ul>
+            {confirmReset ? (
+              <div className="mt-3 flex items-center gap-3 text-xs">
+                <span>Delete your {set.label} times?</span>
+                <button
+                  className="text-[#ff8da1] font-semibold"
+                  onClick={() => {
+                    const ids = new Set(all.map((a) => a.id));
+                    setSaved((x) => ({ ...x, times: Object.fromEntries(Object.entries(x.times).filter(([id]) => !ids.has(id))) }));
+                    setConfirmReset(false);
+                  }}
+                >
+                  Yes, delete
+                </button>
+                <button className="text-muted" onClick={() => setConfirmReset(false)}>
+                  Keep them
+                </button>
+              </div>
+            ) : (
+              <button className="mt-3 text-xs text-muted hover:text-fg" onClick={() => setConfirmReset(true)}>
+                Reset my {set.label} times
+              </button>
+            )}
+          </>
         )}
       </aside>
     </div>
@@ -282,6 +394,7 @@ function CrossTrainer() {
   const [times, setTimes] = useState<number[]>([]);
   const [last, setLast] = useState<{ ms: number; penalty: Penalty } | null>(null);
   const [loaded, setLoaded] = useState(false);
+  const [help, setHelp] = useState<boolean | null>(null);
 
   useEffect(() => {
     try {
@@ -328,22 +441,27 @@ function CrossTrainer() {
   return (
     <div className="mt-6 md:grid md:grid-cols-[1fr_340px] md:gap-6 md:items-start">
       <div>
-        <div className="glass rounded-2xl p-4 text-sm leading-relaxed">
-          <p className="font-semibold">How it works</p>
-          <p className="text-muted mt-1">
-            Fast cubers plan the whole cross in their head during the 15 seconds they get to look at the cube, then do it without stopping. Practise just that:
-          </p>
-          <ol className="text-muted mt-2 list-decimal pl-5 space-y-0.5">
-            <li>Scramble your cube (yellow on top, green in front).</li>
-            <li>Tap to start the 15 seconds and plan the white cross. Don&apos;t turn anything yet!</li>
-            <li>Hold, let go, and build the cross as fast as you can. Stop the timer when it&apos;s done.</li>
-            <li>Then see the shortest possible cross and compare.</li>
-          </ol>
-        </div>
+        <HowTo
+          title="How the cross trainer works"
+          open={help ?? (loaded && times.length === 0)}
+          onToggle={() => setHelp(!(help ?? (loaded && times.length === 0)))}
+          steps={[
+            "Fast cubers plan the whole cross in their head before they turn anything. This drill practises just that.",
+            "Mix up your cube with the scramble below, holding yellow on top and green in front.",
+            <>
+              <span className="pointer-fine:hidden">Tap the timer</span>
+              <span className="pointer-coarse:hidden">Press space</span> to start 15 seconds of looking. Plan the white cross. Don&apos;t turn anything yet!
+            </>,
+            "Hold, let go, and build the cross without stopping. Stop the timer when the cross is done.",
+            "Then watch the shortest possible cross and compare it with what you did.",
+          ]}
+        />
 
         <section className="glass rounded-3xl p-4 mt-4 flex gap-4 items-center">
           <div className="flex-1 min-w-0">
-            <p className="text-[10px] uppercase tracking-wider text-muted mb-1">Scramble</p>
+            <p className="text-xs text-muted mb-1">
+              <span className="text-fg font-semibold">Scramble.</span> Yellow on top, green in front.
+            </p>
             <p className="font-mono text-base md:text-lg leading-relaxed break-words min-h-[3.5rem]">
               {scramble ? scramble.join(" ") : <span className="text-muted text-sm">Making a random scramble…</span>}
             </p>
@@ -359,8 +477,8 @@ function CrossTrainer() {
             disabledText={!scramble ? "Waiting for the scramble…" : last ? " " : undefined}
           >
             {last && (
-              <button className="btn btn-primary px-6 py-2.5 mt-2 text-sm" onClick={newScramble}>
-                Next scramble →
+              <button className="btn btn-primary px-6 py-2.5 mt-3 text-sm" onClick={newScramble}>
+                Next scramble
               </button>
             )}
           </TimerPad>
@@ -394,18 +512,23 @@ function CrossTrainer() {
       <aside className="mt-6 md:mt-0 glass rounded-2xl p-3">
         <h2 className="text-sm font-semibold">Your cross times</h2>
         {times.length === 0 ? (
-          <p className="text-xs text-muted mt-2">No attempts yet.</p>
+          <p className="text-xs text-muted mt-2 leading-relaxed">No attempts yet. After your first cross, your best and average times show up here.</p>
         ) : (
-          <div className="mt-2 text-sm space-y-1">
-            <p>
-              Average of the last {recent.length}: <span className="font-mono font-semibold">{formatTime(avg(recent))}</span>
-            </p>
-            <p>
-              Best: <span className="font-mono font-semibold">{formatTime(Math.min(...times))}</span>
-            </p>
-            <p className="text-xs text-muted">{times.length} attempts</p>
-            <p className="text-xs text-muted pt-2">Goal: get your cross under 3 seconds, the way top cubers do!</p>
-          </div>
+          <>
+            <div className="mt-2 grid grid-cols-3 gap-2">
+              {[
+                ["Best", formatTime(Math.min(...times))],
+                [`Avg of last ${recent.length}`, formatTime(avg(recent))],
+                ["Attempts", String(times.length)],
+              ].map(([label, value]) => (
+                <div key={label} className="rounded-xl bg-white/5 p-2.5">
+                  <p className="text-[11px] text-muted">{label}</p>
+                  <p className="font-mono font-semibold mt-0.5">{value}</p>
+                </div>
+              ))}
+            </div>
+            <p className="text-xs text-muted mt-3 leading-relaxed">A good goal: a cross in under 3 seconds, like top cubers.</p>
+          </>
         )}
       </aside>
     </div>
