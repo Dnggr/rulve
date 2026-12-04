@@ -53,4 +53,6 @@ export const NOTATION_GUIDE: { move: string; text: string }[] = [
   { move: "R'", text: "An apostrophe (say “prime”) means counter-clockwise: the right face goes down." },
   { move: "U2", text: "A 2 means turn it twice (180°). Direction doesn't matter." },
   { move: "y", text: "Lowercase x, y, z rotate the whole cube in your hands. y: the right side comes to the front." },
+  { move: "M", text: "The Middle slice between L and R. It turns the same way as L (down)." },
+  { move: "r", text: "Lowercase r, f, … are wide moves: turn that face together with the middle slice behind it." },
 ];

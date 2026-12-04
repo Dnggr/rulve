@@ -1,10 +1,11 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import InputScreen, { emptyEditor } from "./InputScreen";
 import SolvePlayer from "./SolvePlayer";
 import { Logo } from "./ui";
-import { solveBeginner, type Solution } from "@/lib/cube/beginner";
+import { solve, type Method, type Solution } from "@/lib/cube/beginner";
 import { stateToString, type CubeState } from "@/lib/cube/model";
 
 const STORE = "rulve:v1";
@@ -12,6 +13,7 @@ const STORE = "rulve:v1";
 interface Saved {
   editor: string;
   mirrored: boolean;
+  method?: Method;
 }
 
 function load(): Saved | null {
@@ -27,6 +29,7 @@ function load(): Saved | null {
 
 export default function RulveApp() {
   const [mirrored, setMirrored] = useState(false);
+  const [method, setMethod] = useState<Method>("beginner");
   const [editor, setEditor] = useState<CubeState>(() => emptyEditor(false));
   const [solving, setSolving] = useState<{ start: CubeState; solution: Solution } | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -39,6 +42,7 @@ export default function RulveApp() {
     /* eslint-disable react-hooks/set-state-in-effect -- one-time hydration from localStorage */
     if (saved) {
       setMirrored(saved.mirrored);
+      if (saved.method === "beginner" || saved.method === "intermediate") setMethod(saved.method);
       setEditor(Uint8Array.from(saved.editor, Number));
     }
     if (window.location.hash === "#demo") {
@@ -51,12 +55,12 @@ export default function RulveApp() {
 
   useEffect(() => {
     if (!ready) return;
-    localStorage.setItem(STORE, JSON.stringify({ editor: stateToString(editor), mirrored } satisfies Saved));
-  }, [editor, mirrored, ready]);
+    localStorage.setItem(STORE, JSON.stringify({ editor: stateToString(editor), mirrored, method } satisfies Saved));
+  }, [editor, mirrored, method, ready]);
 
   const startSolve = (s: CubeState) => {
     try {
-      setSolving({ start: s, solution: solveBeginner(s) });
+      setSolving({ start: s, solution: solve(s, method) });
       setError(null);
       window.scrollTo({ top: 0 });
     } catch (e) {
@@ -69,9 +73,20 @@ export default function RulveApp() {
     <main className={`flex flex-col ${solving ? "flex-none h-[100dvh] overflow-hidden" : "flex-1 min-h-[100dvh]"}`}>
       <header className="w-full mx-auto max-w-6xl px-4 md:px-5 pt-[max(0.9rem,env(safe-area-inset-top))] pb-2 flex items-center justify-between">
         <Logo />
-        <span className="text-[11px] font-semibold rounded-full px-2.5 py-1 bg-cube-g/15 text-[#5ee39a] ring-1 ring-cube-g/30">
-          Beginner method
-        </span>
+        <div className="flex items-center gap-3">
+          <Link href="/algorithms" className="text-xs text-muted hover:text-fg">
+            Algorithms
+          </Link>
+          <span
+            className={`text-[11px] font-semibold rounded-full px-2.5 py-1 ring-1 ${
+              (solving?.solution.method ?? method) === "beginner"
+                ? "bg-cube-g/15 text-[#5ee39a] ring-cube-g/30"
+                : "bg-cube-y/15 text-cube-y ring-cube-y/30"
+            }`}
+          >
+            {(solving?.solution.method ?? method) === "beginner" ? "Beginner" : "Intermediate"}
+          </span>
+        </div>
       </header>
       {error && (
         <p className="mx-4 mb-2 rounded-xl bg-[#ff3b5c]/10 ring-1 ring-[#ff3b5c]/40 p-3 text-sm" role="alert">
@@ -88,6 +103,8 @@ export default function RulveApp() {
           mirrored={mirrored}
           onChange={setEditor}
           onMirroredChange={setMirrored}
+          method={method}
+          onMethodChange={setMethod}
           onSolve={startSolve}
           autoDemo={autoDemo}
         />

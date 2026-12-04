@@ -5,6 +5,7 @@ import CubeView, { EMPTY, type CubeViewHandle } from "./CubeView";
 import dynamic from "next/dynamic";
 import { Icon } from "./ui";
 import type { ScanResult } from "@/lib/scan/classify";
+import type { Method } from "@/lib/cube/beginner";
 
 const ScanModal = dynamic(() => import("./ScanModal"), { ssr: false });
 import {
@@ -45,9 +46,11 @@ interface Props {
   onMirroredChange: (m: boolean) => void;
   onSolve: (s: CubeState) => void;
   autoDemo?: boolean;
+  method: Method;
+  onMethodChange: (m: Method) => void;
 }
 
-export default function InputScreen({ editor, mirrored, onChange, onMirroredChange, onSolve, autoDemo }: Props) {
+export default function InputScreen({ editor, mirrored, onChange, onMirroredChange, onSolve, autoDemo, method, onMethodChange }: Props) {
   const [face, setFace] = useState<Face>("F");
   const [brush, setBrush] = useState<ColorId>(2);
   const [issues, setIssues] = useState<ValidationIssue[] | null>(null);
@@ -324,6 +327,26 @@ export default function InputScreen({ editor, mirrored, onChange, onMirroredChan
           <button className="btn btn-ghost px-3 py-3 flex-1 text-sm" onClick={() => setFace(ORDER[(faceIdx + 1) % 6])}>
             Next face <Icon.Next width={16} height={16} />
           </button>
+        </div>
+
+        <div className="grid grid-cols-2 gap-1 rounded-2xl bg-black/30 p-1 ring-1 ring-white/8" role="radiogroup" aria-label="Solving method">
+          {(
+            [
+              { id: "beginner", name: "Beginner", sub: "7 stages · 6 algorithms" },
+              { id: "intermediate", name: "Intermediate", sub: "4-look last layer · 15 algs" },
+            ] as const
+          ).map((m) => (
+            <button
+              key={m.id}
+              role="radio"
+              aria-checked={method === m.id}
+              onClick={() => onMethodChange(m.id)}
+              className={`rounded-xl px-3 py-2 text-left transition ${method === m.id ? "bg-white/12 ring-1 ring-white/25" : "hover:bg-white/5"}`}
+            >
+              <span className="block text-sm font-semibold">{m.name}</span>
+              <span className="block text-[11px] text-muted">{m.sub}</span>
+            </button>
+          ))}
         </div>
 
         <button className="btn btn-primary w-full py-4 text-base" onClick={trySolve}>

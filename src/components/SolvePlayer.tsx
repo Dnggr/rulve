@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import CubeView, { type CubeViewHandle } from "./CubeView";
 import { Confetti, HoldDiagram, Icon } from "./ui";
+import LastLayerDiagram from "./LastLayerDiagram";
+import Link from "next/link";
 import { NOTATION_GUIDE, describeMove, isRotation } from "@/lib/cube/notation";
 import {
   COLOR_NAMES,
@@ -255,6 +257,11 @@ export default function SolvePlayer({ start, solution, onExit }: Props) {
                 <button className="btn btn-ghost py-3" onClick={() => jump(0)}>
                   Watch again from the start
                 </button>
+                <Link href="/algorithms" className="text-sm text-cube-y mt-1">
+                  {solution.method === "beginner"
+                    ? "Ready for more? Learn the 4-look last layer →"
+                    : "Practise the algorithms and recognition →"}
+                </Link>
               </div>
             </div>
           ) : (
@@ -283,7 +290,18 @@ export default function SolvePlayer({ start, solution, onExit }: Props) {
                     </span>
                     <h3 className="font-semibold leading-snug">{step.title}</h3>
                   </div>
-                  <p className="text-sm text-muted mt-2 leading-relaxed">{step.detail}</p>
+                  {step.diagram && (
+                    <div className="mt-3 flex gap-3 items-center rounded-xl bg-white/[0.03] p-2.5">
+                      <LastLayerDiagram state={states[sStart]} mode={step.diagram} size={92} className="shrink-0" />
+                      <div className="text-xs leading-relaxed">
+                        <p className="text-[10px] uppercase tracking-wider text-muted mb-1">
+                          {step.diagram === "oll" ? "Top view · yellow stickers" : "Top view · side colours"}
+                        </p>
+                        {step.recognize ?? "Match your cube's top to this picture before doing the moves."}
+                      </div>
+                    </div>
+                  )}
+                  {step.detail && <p className="text-sm text-muted mt-2 leading-relaxed">{step.detail}</p>}
                   {step.algorithm && (
                     <p className="text-xs mt-3">
                       <span className="text-muted">Algorithm: </span>

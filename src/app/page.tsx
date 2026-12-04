@@ -6,7 +6,7 @@ const steps = [
   {
     n: "01",
     title: "Enter your cube",
-    text: "Paint each of the 6 faces exactly like your scrambled cube. We check that it's a real, solvable cube before going on.",
+    text: "Scan each face with your camera (or paint them by hand). We check that it's a real, solvable cube before going on.",
     color: "var(--cube-y)",
   },
   {
@@ -25,7 +25,7 @@ const steps = [
 
 const levels = [
   { name: "Beginner", sub: "Layer by layer · 7 stages · 6 algorithms", ready: true, color: "var(--cube-g)" },
-  { name: "Intermediate", sub: "4-look last layer · 16 algorithms", ready: false, color: "var(--cube-y)" },
+  { name: "Intermediate", sub: "4-look last layer · 15 algorithms", ready: true, color: "var(--cube-y)" },
   { name: "Advanced", sub: "Full CFOP · F2L, 57 OLL, 21 PLL", ready: false, color: "var(--cube-o)" },
   { name: "Master", sub: "Optimal ~20-move solutions · speed training", ready: false, color: "var(--cube-r)" },
 ];
@@ -35,9 +35,14 @@ export default function Home() {
     <main className="flex-1 w-full">
       <header className="mx-auto max-w-6xl px-5 pt-[max(1.25rem,env(safe-area-inset-top))] flex items-center justify-between">
         <Logo />
-        <Link href="/solve" className="btn btn-ghost px-4 py-2 text-sm">
-          Open solver
-        </Link>
+        <nav className="flex items-center gap-4">
+          <Link href="/algorithms" className="text-sm text-muted hover:text-fg">
+            Algorithms
+          </Link>
+          <Link href="/solve" className="btn btn-ghost px-4 py-2 text-sm">
+            Open solver
+          </Link>
+        </nav>
       </header>
 
       <section className="mx-auto max-w-6xl px-5 pt-6 md:pt-14 grid md:grid-cols-2 gap-6 md:gap-10 items-center">
@@ -87,7 +92,13 @@ export default function Home() {
 
       <section className="mx-auto max-w-6xl px-5 mt-16 md:mt-24">
         <h2 className="font-[family-name:var(--font-display)] text-2xl md:text-3xl font-bold">From beginner to master</h2>
-        <p className="mt-2 text-muted">Start with the easiest method. Move up when you&apos;re ready.</p>
+        <p className="mt-2 text-muted">
+          Start with the easiest method. Move up when you&apos;re ready —{" "}
+          <Link href="/algorithms" className="text-cube-y">
+            browse every algorithm and quiz yourself
+          </Link>
+          .
+        </p>
         <div className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           {levels.map((l, i) => (
             <div key={l.name} className={`glass rounded-2xl p-5 ${l.ready ? "" : "opacity-60"}`}>

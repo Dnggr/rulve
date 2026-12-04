@@ -6,6 +6,7 @@
  * rotate the cube in their hands, so every algorithm is always performed from
  * the same, familiar viewpoint.
  */
+import { algsInGroup, type AlgGroup, type Algorithm } from "./algorithms";
 import {
   COLOR_NAMES,
   CubeState,
@@ -34,6 +35,10 @@ export interface SolveStep {
   kind: StepKind;
   /** what to highlight on the 3D cube: pieces by their colours, or the whole top layer */
   focus?: { pieces?: number[][]; topLayer?: boolean };
+  /** show a top-down last-layer diagram of the cube before this step */
+  diagram?: "oll" | "pll";
+  /** recognition hint for the case this step solves */
+  recognize?: string;
 }
 
 export interface SolveStage {
@@ -44,7 +49,10 @@ export interface SolveStage {
   steps: SolveStep[];
 }
 
+export type Method = "beginner" | "intermediate";
+
 export interface Solution {
+  method: Method;
   stages: SolveStage[];
   moveCount: number;
 }
@@ -141,29 +149,36 @@ function solveTracked(start: number[], targets: number[], maxDepth = 12): string
 interface Macro {
   moves: string[];
   group: "u" | "y" | "alg";
+  alg?: Algorithm;
 }
 
+/**
+ * Cheapest macro sequence reaching the goal. Cost is "fewest algorithms, then
+ * fewest moves", so a single algorithm with top-layer turns around it always
+ * beats two algorithms back to back (uniform-cost search).
+ */
 function macroSearch(start: CubeState, macros: Macro[], goal: (s: CubeState) => boolean, maxDepth: number): Macro[] | null {
-  if (goal(start)) return [];
-  type Node = { s: CubeState; path: Macro[] };
-  let frontier: Node[] = [{ s: start, path: [] }];
-  const seen = new Set([stateToString(start)]);
-  for (let depth = 0; depth < maxDepth; depth++) {
-    const next: Node[] = [];
-    for (const node of frontier) {
-      const lastGroup = node.path[node.path.length - 1]?.group;
-      for (const m of macros) {
-        if (m.group !== "alg" && m.group === lastGroup) continue;
-        const s = applyMoves(node.s, m.moves);
-        const k = stateToString(s);
-        if (seen.has(k)) continue;
-        seen.add(k);
-        const path = [...node.path, m];
-        if (goal(s)) return path;
-        next.push({ s, path });
-      }
+  type Node = { s: CubeState; path: Macro[]; cost: number };
+  const costOf = (m: Macro) => (m.group === "alg" ? 1000 : 0) + m.moves.length;
+  const open: Node[] = [{ s: start, path: [], cost: 0 }];
+  const best = new Map<string, number>([[stateToString(start), 0]]);
+  while (open.length) {
+    // the frontier stays small (hundreds of nodes), so a sorted array is plenty
+    let bi = 0;
+    for (let i = 1; i < open.length; i++) if (open[i].cost < open[bi].cost) bi = i;
+    const node = open.splice(bi, 1)[0];
+    if (goal(node.s)) return node.path;
+    if (node.path.length >= maxDepth) continue;
+    const lastGroup = node.path[node.path.length - 1]?.group;
+    for (const m of macros) {
+      if (m.group !== "alg" && m.group === lastGroup) continue;
+      const s = applyMoves(node.s, m.moves);
+      const k = stateToString(s);
+      const cost = node.cost + costOf(m);
+      if ((best.get(k) ?? Infinity) <= cost) continue;
+      best.set(k, cost);
+      open.push({ s, path: [...node.path, m], cost });
     }
-    frontier = next;
   }
   return null;
 }
@@ -225,11 +240,26 @@ function topCorners(s: CubeState): { slots: number[]; colors: number[] }[] {
   return res;
 }
 
+function topCornersPlaced(t: CubeState): boolean {
+  return topCorners(t).every(({ slots, colors }) => {
+    const want = slots.map((i) => centerColor(t, SLOTS[i].face));
+    return want.every((c) => colors.includes(c));
+  });
+}
+
+/** Corners are correct relative to each other (a U turn would place them all). */
+function cornersPlacedUpToAUF(t: CubeState): boolean {
+  return U_TURN.some((u) => topCornersPlaced(applyMoves(t, moves(u))));
+}
+
 /* ------------------------------------------------------------------------ */
 /* The solver                                                               */
 /* ------------------------------------------------------------------------ */
 
-export function solveBeginner(input: CubeState): Solution {
+export const solveBeginner = (input: CubeState) => solve(input, "beginner");
+
+/** Solve with the chosen method. Both share the first two layers. */
+export function solve(input: CubeState, method: Method = "beginner"): Solution {
   let s = input;
   const stages: SolveStage[] = [];
   let current: SolveStage;
@@ -436,6 +466,8 @@ export function solveBeginner(input: CubeState): Solution {
     });
   }
 
+  if (method === "intermediate") lastLayer4Look();
+  else {
   /* 4. Yellow cross ------------------------------------------------------ */
   const yName = cname(Yc);
   stage(
@@ -505,7 +537,7 @@ export function solveBeginner(input: CubeState): Solution {
     pushMacroSteps(path, () => ({
       title: "Swap edges",
       detail: "With the matching edges at the back and right (or from any angle if none match side-by-side), do the algorithm. It swaps the front and left edges.",
-    }), ALGS.yellowEdges);
+    }), ALGS.yellowEdges, "pll");
     if (!current!.steps.length)
       current!.steps.push({ title: "Already done", detail: "All top edges already match their centres.", moves: [], kind: "auf" });
   }
@@ -536,7 +568,7 @@ export function solveBeginner(input: CubeState): Solution {
     pushMacroSteps(path, () => ({
       title: "Cycle the corners",
       detail: "Keep the correctly placed corner at the front-right (if none is correct, any angle works) and do the corner cycle. The other three corners rotate around.",
-    }), ALGS.cornerCycle);
+    }), ALGS.cornerCycle, "pll");
     if (!current!.steps.length)
       current!.steps.push({ title: "Already done", detail: "Every top corner is already in its spot.", moves: [], kind: "auf" });
   }
@@ -577,6 +609,7 @@ export function solveBeginner(input: CubeState): Solution {
         moves: Array.from({ length: reps }, () => twist).flat(),
         algorithm: ALGS.cornerTwist.name,
         kind: "algorithm",
+        diagram: "oll",
         focus: { pieces: [topCorners(s).find(({ slots }) => slots.includes(8))!.colors] },
       });
     }
@@ -586,13 +619,20 @@ export function solveBeginner(input: CubeState): Solution {
       push({ title: "Final turn", detail: "Turn the top layer to line everything up. Solved! 🎉", moves: [U_TURN[k]], kind: "auf" });
   }
 
+  }
+
   if (!isSolved(s)) throw new Error("Solver did not reach a solved cube");
 
   const moveCount = stages.reduce((n, st) => n + st.steps.reduce((m, x) => m + x.moves.filter((t) => !/^[xyz]/.test(t)).length, 0), 0);
-  return { stages, moveCount };
+  return { method, stages, moveCount };
 
   /** Turn a macro path into steps: setup turns are merged into the following algorithm step. */
-  function pushMacroSteps(path: Macro[], describe: () => { title: string; detail: string }, alg: { name: string; moves: string }) {
+  function pushMacroSteps(
+    path: Macro[],
+    describe: () => { title: string; detail: string },
+    alg: { name: string; moves: string },
+    diagram: "oll" | "pll" = "oll",
+  ) {
     let setup: string[] = [];
     for (const m of path) {
       if (m.group !== "alg") {
@@ -618,10 +658,92 @@ export function solveBeginner(input: CubeState): Solution {
         setup = [];
       }
       const d = describe();
-      push({ ...d, moves: m.moves, algorithm: alg.name, kind: "algorithm", focus: { topLayer: true } });
+      push({ ...d, moves: m.moves, algorithm: alg.name, kind: "algorithm", focus: { topLayer: true }, diagram });
     }
     if (setup.length) {
       push({ title: "Align the top", detail: "Turn the top layer so everything lines up.", moves: simplifyMoves(setup), kind: "auf" });
     }
+  }
+
+  /** Intermediate last layer: 2-look OLL then 2-look PLL, one algorithm per look. */
+  function lastLayer4Look() {
+    const top = () => centerColor(s, "U");
+    const yName = cname(top());
+    const auf = ["U", "U2", "U'"].map((m): Macro => ({ moves: [m], group: "u" }));
+    const algMacros = (group: AlgGroup) => algsInGroup(group).map((a): Macro => ({ moves: parseAlg(a.moves), group: "alg", alg: a }));
+    const run = (path: Macro[] | null, diagram: "oll" | "pll", what: string) => {
+      if (!path) throw new Error(`${what} failed`);
+      let setup: string[] = [];
+      for (const m of path) {
+        if (m.group !== "alg") {
+          setup.push(...m.moves);
+          continue;
+        }
+        if (setup.length) {
+          push({
+            title: "Line up the case",
+            detail: "Turn the top layer so the case matches the picture for the algorithm.",
+            moves: simplifyMoves(setup),
+            kind: "setup",
+            focus: { topLayer: true },
+          });
+          setup = [];
+        }
+        push({
+          title: m.alg!.name,
+          detail: m.alg!.tip ?? "",
+          recognize: m.alg!.recognize,
+          moves: m.moves,
+          algorithm: m.alg!.name,
+          kind: "algorithm",
+          focus: { topLayer: true },
+          diagram,
+        });
+      }
+      if (setup.length)
+        push({ title: "Align the top", detail: "Turn the top layer so everything lines up.", moves: simplifyMoves(setup), kind: "auf" });
+      if (!current!.steps.length)
+        current!.steps.push({ title: "Already done", detail: "Nothing to do here — lucky!", moves: [], kind: "auf" });
+    };
+
+    stage(
+      "oll-edges",
+      `OLL 1 · ${cap(yName)} cross`,
+      `Orient the top edges to make a ${yName} cross.`,
+      `Same shapes as the beginner method, but faster: an L-shape uses f R U R' U' f' (with a wide f), a line uses F R U R' U' F'. A dot needs both.`,
+    );
+    run(
+      macroSearch(s, [...auf, ...algMacros("oll-edges")], (t) => U_EDGE_SLOTS.top.every((i) => t[i] === t[4]), 6),
+      "oll",
+      "OLL edges",
+    );
+
+    stage(
+      "oll-corners",
+      `OLL 2 · ${cap(yName)} face`,
+      `Make the whole top ${yName} with a single algorithm.`,
+      "Count how many corners already have yellow on top (0, 1 or 2), then look at where the other yellow stickers point. That tells you which of the 7 cases you have.",
+    );
+    run(
+      macroSearch(s, [...auf, ...algMacros("oll-corners")], (t) => [0, 1, 2, 3, 5, 6, 7, 8].every((i) => t[i] === t[4]), 3),
+      "oll",
+      "OLL corners",
+    );
+
+    stage(
+      "pll-corners",
+      "PLL 1 · Corners",
+      "Swap the top corners into place.",
+      "Look at the two corner stickers on each side. A side where both match is a pair of 'headlights'. One pair → T-perm with the headlights on the left. No pairs → Y-perm. Headlights on every side → skip!",
+    );
+    run(macroSearch(s, [...auf, ...algMacros("pll-corners")], cornersPlacedUpToAUF, 3), "pll", "PLL corners");
+
+    stage(
+      "pll-edges",
+      "PLL 2 · Edges",
+      "Cycle the edges to finish the cube.",
+      "Find a fully solved side and hold it at the back: the other edges cycle one way (Ua) or the other (Ub). No solved side → H-perm (opposite swaps) or Z-perm (neighbour swaps).",
+    );
+    run(macroSearch(s, [...auf, ...algMacros("pll-edges")], isSolved, 3), "pll", "PLL edges");
   }
 }

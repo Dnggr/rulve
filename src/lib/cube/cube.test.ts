@@ -15,7 +15,7 @@ import {
   statesEqual,
 } from "./model";
 import { validateCube } from "./validate";
-import { solveBeginner } from "./beginner";
+import { solve, solveBeginner } from "./beginner";
 
 // deterministic PRNG so failures are reproducible
 function mulberry32(seed: number) {
@@ -183,5 +183,32 @@ describe("beginner solver", () => {
         }
       }
     }
+  });
+});
+
+describe("intermediate solver (4-look last layer)", () => {
+  it("solves 1500 random cubes with one algorithm per look", () => {
+    const rand = mulberry32(99);
+    const used = new Map<string, number>();
+    let total = 0;
+    for (let i = 0; i < 1500; i++) {
+      const scheme = i % 5 === 0 ? MIRRORED_SCHEME : DEFAULT_SCHEME;
+      const start = applyMoves(solvedState(scheme), randomScramble(25, rand));
+      const sol = solve(start, "intermediate");
+      expect(sol.method).toBe("intermediate");
+      const all = sol.stages.flatMap((st) => st.steps.flatMap((s) => s.moves));
+      expect(isSolved(applyMoves(start, all))).toBe(true);
+      expect(sol.stages.map((x) => x.id)).toEqual(["cross", "corners", "middle", "oll-edges", "oll-corners", "pll-corners", "pll-edges"]);
+      for (const st of sol.stages.slice(3)) {
+        const algs = st.steps.filter((x) => x.kind === "algorithm");
+        expect(algs.length).toBeLessThanOrEqual(st.id === "oll-edges" ? 2 : 1);
+        for (const a of algs) used.set(a.algorithm!, (used.get(a.algorithm!) ?? 0) + 1);
+      }
+      total += sol.moveCount;
+    }
+    // every OLL/PLL algorithm shows up for some scramble
+    for (const name of ["Line", "L-shape", "Sune", "Anti-Sune", "H (double headlights)", "Pi", "Headlights (U)", "T (chameleon)", "L (bowtie)", "T-perm", "Y-perm", "Ua-perm", "Ub-perm", "H-perm", "Z-perm"])
+      expect(used.get(name) ?? 0, name).toBeGreaterThan(0);
+    console.log(`intermediate avg moves ${(total / 1500).toFixed(1)}`);
   });
 });
