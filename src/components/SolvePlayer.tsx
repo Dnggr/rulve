@@ -172,8 +172,77 @@ export default function SolvePlayer({ start, solution, onExit }: Props) {
   const frontColor = centerColor(start, "F");
 
   return (
-    <div className="flex-1 w-full mx-auto max-w-6xl flex flex-col md:grid md:grid-cols-[1fr_440px] md:gap-6 md:px-5 md:pb-6 min-h-0 overflow-hidden">
+    <div className="flex-1 w-full mx-auto max-w-6xl lg:max-w-[88rem] flex flex-col md:grid md:grid-cols-[1fr_440px] lg:grid-cols-[250px_1fr_440px] md:gap-6 md:px-5 md:pb-6 min-h-0 overflow-hidden">
       <Confetti fire={done} />
+
+      {/* outline of the whole solve (wide screens) */}
+      <nav className="hidden lg:flex flex-col min-h-0 glass rounded-3xl p-3" aria-label="Solve outline">
+        <p className="px-2 pt-1 pb-2 text-sm font-semibold">Your solve</p>
+        <ol className="flex-1 min-h-0 overflow-y-auto space-y-1 pr-1">
+          {solution.stages.map((st, si) => {
+            const active = !done && cur?.stage === si;
+            const finished = done || (stageDone(si) && !active);
+            const startIdx = stageStartIdx(si);
+            return (
+              <li key={st.id}>
+                <button
+                  onClick={() => startIdx !== null && jump(startIdx)}
+                  aria-current={active ? "step" : undefined}
+                  className={`w-full flex items-center gap-2.5 rounded-xl px-2 py-2 text-left transition-colors ${active ? "bg-white/10" : "hover:bg-white/5"}`}
+                >
+                  <span
+                    className={`shrink-0 w-6 h-6 rounded-full grid place-items-center text-[11px] font-semibold ${
+                      finished ? "bg-cube-g/25 text-[#5ee39a]" : active ? "bg-cube-y text-black" : "bg-white/10 text-muted"
+                    }`}
+                  >
+                    {finished ? <Icon.Check width={13} height={13} /> : si + 1}
+                  </span>
+                  <span className={`flex-1 text-sm leading-tight ${active ? "font-semibold" : finished ? "text-muted" : ""}`}>{st.name}</span>
+                  <span className="text-[11px] font-mono text-muted">{stageMoves(si)}</span>
+                </button>
+                {active && (
+                  <ol className="mt-1 mb-2 ml-[1.35rem] border-l border-white/10 pl-3 space-y-0.5">
+                    {st.steps.map((sp, pi) => {
+                      const at = stepStart.get(`${si}:${pi}`);
+                      const here = cur?.step === pi;
+                      const past = at !== undefined && cursor >= at + sp.moves.length && !here;
+                      return (
+                        <li key={pi}>
+                          <button
+                            onClick={() => at !== undefined && sp.moves.length > 0 && jump(at)}
+                            disabled={!sp.moves.length}
+                            className={`w-full text-left text-xs leading-snug rounded-lg px-2 py-1.5 transition-colors ${
+                              here ? "bg-cube-y/15 text-cube-y font-semibold" : past ? "text-muted/70 hover:bg-white/5" : "text-muted hover:bg-white/5 hover:text-fg"
+                            }`}
+                          >
+                            {sp.title}
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ol>
+                )}
+              </li>
+            );
+          })}
+        </ol>
+        <dl className="mt-2 border-t border-white/10 pt-3 px-2 pb-1 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 text-[11px] text-muted">
+          {(
+            [
+              ["Space", "Play or pause"],
+              ["← →", "One move"],
+              ["Shift ← →", "Whole step"],
+            ] as const
+          ).map(([k, v]) => (
+            <div key={k} className="contents">
+              <dt>
+                <kbd className="font-mono rounded-md bg-white/10 px-1.5 py-0.5 text-fg whitespace-nowrap">{k}</kbd>
+              </dt>
+              <dd className="self-center">{v}</dd>
+            </div>
+          ))}
+        </dl>
+      </nav>
 
       {/* cube */}
       <div className="relative h-[38dvh] min-h-[220px] md:h-auto md:min-h-0 shrink-0">

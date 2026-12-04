@@ -106,7 +106,7 @@ export default function RulveApp() {
   return (
     <main className={`flex flex-col ${solving ? "flex-none h-[100dvh] overflow-hidden" : "flex-1 min-h-[100dvh]"}`}>
       {solving ? (
-        <header className="w-full mx-auto max-w-6xl px-4 md:px-5 pt-[max(0.9rem,env(safe-area-inset-top))] pb-2 flex items-center justify-between">
+        <header className="w-full mx-auto max-w-6xl lg:max-w-[88rem] px-4 md:px-5 pt-[max(0.9rem,env(safe-area-inset-top))] pb-2 flex items-center justify-between">
           <Logo />
           {badge}
         </header>
