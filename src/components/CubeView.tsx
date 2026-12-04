@@ -39,6 +39,8 @@ interface Anim {
   axis: 0 | 1 | 2;
   angle: number;
   cubies: THREE.Object3D[];
+  /** when the turn finished on screen; the cubies stay turned until the parent's new state arrives */
+  doneAt: number | null;
 }
 
 const DEFAULT_DIR = new THREE.Vector3(0.62, 0.55, 1).normalize();
@@ -180,7 +182,9 @@ export default function CubeView({ state, highlight, autoRotate = false, interac
     paint();
 
     /* animation ------------------------------------------------------------ */
-    const queue: Omit<Anim, "start" | "cubies" | "axis" | "angle">[] = [];
+    const queue: Omit<Anim, "start" | "cubies" | "axis" | "angle" | "doneAt">[] = [];
+    /** how often the parent has sent a state; more than once means it follows along move by move */
+    let syncCalls = 0;
     let current: Anim | null = null;
     let pendingState: Uint8Array | null = null;
 
@@ -194,7 +198,7 @@ export default function CubeView({ state, highlight, autoRotate = false, interac
       }
       pivot.rotation.set(0, 0, 0);
       for (const c of moving) pivot.attach(c);
-      current = { ...next, start: now, axis: spec.axis, angle: (quarters * Math.PI) / 2, cubies: moving };
+      current = { ...next, start: now, axis: spec.axis, angle: (quarters * Math.PI) / 2, cubies: moving, doneAt: null };
     };
 
     const finishCurrent = () => {
@@ -209,7 +213,16 @@ export default function CubeView({ state, highlight, autoRotate = false, interac
       pivot.rotation.set(0, 0, 0);
       colors = applyMove(colors, done.token);
       paint();
-      done.resolve();
+      if (done.doneAt === null) done.resolve();
+    };
+    const settle = (now: number) => {
+      finishCurrent();
+      if (queue.length) beginNext(now);
+      else applyPending();
+    };
+    const sameAsShown = (s: Uint8Array) => {
+      for (let i = 0; i < 54; i++) if (s[i] !== colors[i]) return false;
+      return true;
     };
 
     const applyPending = () => {
@@ -254,14 +267,18 @@ export default function CubeView({ state, highlight, autoRotate = false, interac
     const tick = (now: number) => {
       raf = requestAnimationFrame(tick);
       if (!current && queue.length) beginNext(now);
-      if (current) {
+      if (current && current.doneAt === null) {
         const t = current.ms <= 0 ? 1 : Math.min(1, (now - current.start) / current.ms);
         pivot.rotation[AXES[current.axis]] = current.angle * ease(t);
         if (t >= 1) {
-          finishCurrent();
-          if (queue.length) beginNext(now);
-          else applyPending();
+          // The turn looks finished. Tell the caller, but swap the stickers over only once the parent
+          // has sent the matching state and highlight, so they change in the same frame (no flicker).
+          current.doneAt = now;
+          current.resolve();
+          if (syncCalls < 2) settle(now);
         }
+      } else if (current && now - current.doneAt! > (queue.length ? 90 : 250)) {
+        settle(now); // the parent didn't follow up in time: carry on
       }
       if (flight) {
         const t = Math.min(1, (now - flight.start) / 650);
@@ -282,6 +299,13 @@ export default function CubeView({ state, highlight, autoRotate = false, interac
 
     api.current = {
       setTarget(s) {
+        syncCalls++;
+        // the parent has caught up with a turn that already finished on screen
+        if (current && current.doneAt !== null) finishCurrent();
+        if (sameAsShown(s)) {
+          pendingState = null; // nothing to change; also drops a stale state from before the turn
+          return;
+        }
         pendingState = s.slice();
         applyPending();
       },
