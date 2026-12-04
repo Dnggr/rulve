@@ -2,14 +2,17 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import CubeView, { EMPTY, type CubeViewHandle } from "./CubeView";
+import dynamic from "next/dynamic";
 import { Icon } from "./ui";
+import type { ScanResult } from "@/lib/scan/classify";
+
+const ScanModal = dynamic(() => import("./ScanModal"), { ssr: false });
 import {
   COLOR_HEX,
   COLOR_IDS,
   COLOR_NAMES,
   DEFAULT_SCHEME,
   MIRRORED_SCHEME,
-  SIBLINGS,
   SLOTS,
   applyMoves,
   centerSlot,
@@ -21,22 +24,15 @@ import {
   type Face,
 } from "@/lib/cube/model";
 import { validateCube, type ValidationIssue } from "@/lib/cube/validate";
+import { FACE_LABEL, FACE_ORDER, neighbours } from "@/lib/cube/faces";
 
-const ORDER: Face[] = ["F", "R", "B", "L", "U", "D"];
-const FACE_LABEL: Record<Face, string> = { F: "Front", R: "Right", B: "Back", L: "Left", U: "Top", D: "Bottom" };
+const ORDER = FACE_ORDER;
 
 export function emptyEditor(mirrored: boolean): CubeState {
   const s = new Uint8Array(54).fill(EMPTY);
   const scheme = mirrored ? MIRRORED_SCHEME : DEFAULT_SCHEME;
   for (const f of ORDER) s[centerSlot(f)] = scheme[f];
   return s;
-}
-
-/** Which face sits above / below / left / right of a face as it is shown in the editor. */
-function neighbours(face: Face) {
-  const f = faceIndex(face) * 9;
-  const n = (cell: number) => SLOTS[SIBLINGS[f + cell][0]].face;
-  return { top: n(1), bottom: n(7), left: n(3), right: n(5) };
 }
 
 const cname = (c: number) => COLOR_NAMES[c as ColorId];
@@ -58,6 +54,9 @@ export default function InputScreen({ editor, mirrored, onChange, onMirroredChan
   const [shakeKey, setShakeKey] = useState(0);
   const cube = useRef<CubeViewHandle>(null);
   const painting = useRef(false);
+  const [scanOpen, setScanOpen] = useState(false);
+  /** stickers the camera wasn't sure about; cleared as the user touches them */
+  const [uncertain, setUncertain] = useState<Set<number>>(() => new Set());
 
   useEffect(() => {
     cube.current?.focusFace(face);
@@ -79,11 +78,19 @@ export default function InputScreen({ editor, mirrored, onChange, onMirroredChan
   };
 
   const paint = (slot: number) => {
-    if (slot % 9 === 4 || editor[slot] === brush) return;
-    const next = editor.slice();
-    next[slot] = brush;
-    onChange(next);
-    if (issues) setIssues(null);
+    if (slot % 9 === 4) return;
+    if (editor[slot] !== brush) {
+      const next = editor.slice();
+      next[slot] = brush;
+      onChange(next);
+      if (issues) setIssues(null);
+    }
+    // painting a flagged sticker (even with the same colour) confirms it
+    if (uncertain.has(slot)) {
+      const u = new Set(uncertain);
+      u.delete(slot);
+      setUncertain(u);
+    }
   };
 
   const cellFromPoint = (x: number, y: number) => {
@@ -95,12 +102,23 @@ export default function InputScreen({ editor, mirrored, onChange, onMirroredChan
   const randomize = () => {
     onChange(applyMoves(solvedState(mirrored ? MIRRORED_SCHEME : DEFAULT_SCHEME), randomScramble(25)));
     setIssues(null);
+    setUncertain(new Set());
   };
 
   const clear = () => {
     onChange(emptyEditor(mirrored));
     setIssues(null);
+    setUncertain(new Set());
     setFace("F");
+  };
+
+  const onScanned = (r: ScanResult) => {
+    if (r.mirrored !== mirrored) onMirroredChange(r.mirrored);
+    onChange(r.state);
+    setUncertain(new Set(r.uncertain));
+    setIssues(null);
+    setScanOpen(false);
+    setFace(r.uncertain.length ? SLOTS[r.uncertain[0]].face : "F");
   };
 
   const setMirror = (m: boolean) => {
@@ -155,8 +173,21 @@ export default function InputScreen({ editor, mirrored, onChange, onMirroredChan
       <div className="glass md:rounded-3xl rounded-t-3xl px-4 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))] md:p-5 flex flex-col gap-4">
         <div>
           <h1 className="font-[family-name:var(--font-display)] text-xl font-bold">Enter your cube</h1>
-          <p className="text-sm text-muted mt-0.5">Copy each face from your scrambled cube. Pick a colour, then tap or drag over the squares.</p>
+          <p className="text-sm text-muted mt-0.5">Scan it with your camera, or copy each face by hand: pick a colour, then tap or drag over the squares.</p>
         </div>
+
+        <button
+          onClick={() => setScanOpen(true)}
+          className="btn w-full py-3.5 text-[15px] bg-gradient-to-r from-cube-b/30 to-cube-g/25 ring-1 ring-white/15 hover:ring-white/30"
+        >
+          <Icon.Camera width={20} height={20} /> Scan with camera
+        </button>
+
+        {uncertain.size > 0 && (
+          <p className="fade-up -mt-1 text-xs rounded-xl bg-white/5 ring-1 ring-white/10 p-2.5">
+            📷 Scanned! Double-check the <b>{uncertain.size}</b> sticker{uncertain.size > 1 ? "s" : ""} marked <b>?</b> — tap one with the right colour to confirm it.
+          </p>
+        )}
 
         {/* face tabs */}
         <div className="flex gap-2 overflow-x-auto no-scrollbar -mx-1 px-1 py-1">
@@ -180,7 +211,11 @@ export default function InputScreen({ editor, mirrored, onChange, onMirroredChan
                   ))}
                 </span>
                 <span className="text-[10px] text-muted flex items-center gap-0.5">
-                  {faceDone(f) && <Icon.Check width={10} height={10} className="text-[#5ee39a]" />}
+                  {[...uncertain].some((i) => SLOTS[i].face === f) ? (
+                    <span className="w-1.5 h-1.5 rounded-full bg-cube-y" aria-label="has stickers to check" />
+                  ) : (
+                    faceDone(f) && <Icon.Check width={10} height={10} className="text-[#5ee39a]" />
+                  )}
                   {cap(cname(center(f)))}
                 </span>
               </button>
@@ -232,13 +267,16 @@ export default function InputScreen({ editor, mirrored, onChange, onMirroredChan
                     aria-label={isCenter ? `Centre, ${cname(v)}` : `Sticker ${cell + 1}, ${v === EMPTY ? "empty" : cname(v)}`}
                     className={`w-[clamp(56px,19vw,78px)] aspect-square rounded-xl flex items-center justify-center transition-[background,transform] duration-150 ${
                       isCenter ? "cursor-default" : "cursor-pointer active:scale-95"
-                    } ${badSlots.has(slot) ? "error-ring" : ""}`}
+                    } ${badSlots.has(slot) ? "error-ring" : uncertain.has(slot) ? "outline-2 outline-dashed outline-white outline-offset-2" : ""}`}
                     style={{
                       background: v === EMPTY ? "repeating-linear-gradient(45deg,#232836,#232836 6px,#1c202b 6px,#1c202b 12px)" : COLOR_HEX[v as ColorId],
                       boxShadow: v === EMPTY ? undefined : "inset 0 -4px 0 rgba(0,0,0,.18), inset 0 2px 0 rgba(255,255,255,.35)",
                     }}
                   >
                     {isCenter && <Icon.Lock width={16} height={16} className="text-black/40" />}
+                    {!isCenter && uncertain.has(slot) && (
+                      <span className="text-lg font-bold text-black/55 pointer-events-none">?</span>
+                    )}
                   </div>
                 );
               })}
@@ -307,10 +345,16 @@ export default function InputScreen({ editor, mirrored, onChange, onMirroredChan
         <p className="text-[11px] text-muted -mt-2">
           Standard cubes: yellow on top + green in front puts <b className="text-cube-o">orange</b> on the right. If yours has red there, tick the box.
         </p>
-        <div className="rounded-2xl border border-dashed border-white/12 p-3 text-xs text-muted flex items-center gap-2">
-          <Icon.Camera width={16} height={16} /> Camera scanning is coming in the next version.
-        </div>
       </div>
+
+      {scanOpen && (
+        <ScanModal
+          centers={{ U: center("U"), R: center("R"), F: center("F"), D: center("D"), L: center("L"), B: center("B") } as Record<Face, ColorId>}
+          mirrored={mirrored}
+          onClose={() => setScanOpen(false)}
+          onDone={onScanned}
+        />
+      )}
     </div>
   );
 }

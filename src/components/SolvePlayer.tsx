@@ -2,10 +2,9 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import CubeView, { type CubeViewHandle } from "./CubeView";
-import { Confetti, Icon } from "./ui";
+import { Confetti, HoldDiagram, Icon } from "./ui";
 import { NOTATION_GUIDE, describeMove, isRotation } from "@/lib/cube/notation";
 import {
-  COLOR_HEX,
   COLOR_NAMES,
   SLOTS,
   applyMove,
@@ -445,16 +444,5 @@ function Modal({ children, onClose }: { children: React.ReactNode; onClose: () =
         {children}
       </div>
     </div>
-  );
-}
-
-/** Tiny isometric cube showing which colours go on top and in front. */
-function HoldDiagram({ top, front, right }: { top: number; front: number; right: number }) {
-  return (
-    <svg width="76" height="76" viewBox="0 0 100 100" className="shrink-0" aria-hidden>
-      <path d="M50 8 L90 28 L50 48 L10 28 Z" fill={COLOR_HEX[top as ColorId]} stroke="#000" strokeWidth="3" strokeLinejoin="round" />
-      <path d="M10 28 L50 48 L50 92 L10 72 Z" fill={COLOR_HEX[front as ColorId]} stroke="#000" strokeWidth="3" strokeLinejoin="round" />
-      <path d="M90 28 L50 48 L50 92 L90 72 Z" fill={COLOR_HEX[right as ColorId]} stroke="#000" strokeWidth="3" strokeLinejoin="round" />
-    </svg>
   );
 }

@@ -10,12 +10,18 @@
 - **Step-by-step player**: animated 3D moves, highlights the pieces each step is about, plain-English move descriptions, speed control, keyboard shortcuts (←/→ move, Shift+←/→ step, Space play).
 - Works on phones; runs fully in the browser, with no backend.
 
+## Version 2 — camera scanning
+
+- Live 3×3 guide with per-sticker colour dots, a wrong-face warning, and auto-capture once you hold still.
+- Whole-cube colour classification: balanced assignment against the six centres (exactly 9 of each colour), hue-weighted colour distance, automatic red/orange scheme detection, and a repair search that swaps the least certain stickers if the result is an impossible cube.
+- Review screen, then the uncertain stickers are flagged with **?** in the editor until confirmed.
+
 ## Develop
 
 ```bash
 npm install
 npm run dev      # http://localhost:3000
-npm test         # cube engine + solver tests (1500 random scrambles)
+npm test         # cube engine, solver (1500 scrambles) and scanner tests
 npm run build
 ```
 
@@ -30,10 +36,13 @@ npm run build
 | `src/components/CubeView.tsx` | Three.js cube renderer and move animation |
 | `src/components/InputScreen.tsx` | Face painter |
 | `src/components/SolvePlayer.tsx` | Teaching player |
+| `src/lib/scan/color.ts` | Colour spaces, cell sampling, live guesses |
+| `src/lib/scan/classify.ts` | Whole-cube colour classification and repair |
+| `src/components/ScanModal.tsx` | Camera scanner UI |
 
 ## Roadmap
 
-1. Camera scanning (colour detection plus tap-to-fix)
+1. ~~Camera scanning~~ ✓
 2. Intermediate: 4-look last layer
 3. Advanced: full CFOP (F2L, 57 OLL, 21 PLL)
 4. Master: optimal ~20-move solutions, timer and practice

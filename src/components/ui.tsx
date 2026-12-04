@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useRef, type SVGProps } from "react";
+import { COLOR_HEX, type ColorId } from "@/lib/cube/model";
 
 export function Logo({ href = "/" }: { href?: string }) {
   return (
@@ -170,4 +171,15 @@ export function Confetti({ fire }: { fire: boolean }) {
     return () => cancelAnimationFrame(raf);
   }, [fire]);
   return <canvas ref={ref} className="pointer-events-none fixed inset-0 z-50 w-full h-full" aria-hidden />;
+}
+
+/** Tiny isometric cube showing which colours go on top and in front. */
+export function HoldDiagram({ top, front, right, size = 76 }: { top: number; front: number; right: number; size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 100 100" className="shrink-0" aria-hidden>
+      <path d="M50 8 L90 28 L50 48 L10 28 Z" fill={COLOR_HEX[top as ColorId]} stroke="#000" strokeWidth="3" strokeLinejoin="round" />
+      <path d="M10 28 L50 48 L50 92 L10 72 Z" fill={COLOR_HEX[front as ColorId]} stroke="#000" strokeWidth="3" strokeLinejoin="round" />
+      <path d="M90 28 L50 48 L50 92 L90 72 Z" fill={COLOR_HEX[right as ColorId]} stroke="#000" strokeWidth="3" strokeLinejoin="round" />
+    </svg>
+  );
 }
