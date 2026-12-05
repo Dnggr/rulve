@@ -47,6 +47,8 @@ export default function ScanModal({
   const videoRef = useRef<HTMLVideoElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
+  /** bumped on every start and stop, so a camera that opens after the scanner closed is shut right away */
+  const camGen = useRef(0);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   /** side of the guide square in video pixels (shared by the overlay and the sampler) */
   const sideRef = useRef(0);
@@ -89,11 +91,13 @@ export default function ScanModal({
 
   /* camera ------------------------------------------------------------- */
   const stopCamera = useCallback(() => {
+    camGen.current++;
     streamRef.current?.getTracks().forEach((t) => t.stop());
     streamRef.current = null;
   }, []);
 
   const startCamera = useCallback(async () => {
+    const gen = ++camGen.current;
     setStatus("starting");
     if (!navigator.mediaDevices?.getUserMedia) {
       setError(
@@ -113,8 +117,14 @@ export default function ScanModal({
           height: { ideal: 720 },
         },
       });
+      const video = videoRef.current;
+      // closed (or restarted) while the permission prompt was open
+      if (gen !== camGen.current || !video) {
+        stream.getTracks().forEach((t) => t.stop());
+        return;
+      }
+      streamRef.current?.getTracks().forEach((t) => t.stop());
       streamRef.current = stream;
-      const video = videoRef.current!;
       video.srcObject = stream;
       await video.play().catch(() => {});
       const track = stream.getVideoTracks()[0];
@@ -123,6 +133,7 @@ export default function ScanModal({
       setTorch({ available: !!caps.torch, on: false });
       setStatus("live");
     } catch (e) {
+      if (gen !== camGen.current) return;
       const name = (e as DOMException)?.name;
       setError(
         name === "NotAllowedError"

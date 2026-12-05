@@ -33,6 +33,11 @@ export function useSpeedTimer({
   useEffect(() => {
     onDoneRef.current = onDone;
   }, [onDone]);
+  /** read by the handlers, which stay attached even while disabled so the stop key's release is never lost */
+  const enabledRef = useRef(enabled);
+  useEffect(() => {
+    enabledRef.current = enabled;
+  }, [enabled]);
 
   const go = (p: TimerPhase) => {
     phaseRef.current = p;
@@ -67,6 +72,7 @@ export function useSpeedTimer({
       onDoneRef.current(finalMs.current, pen);
       return;
     }
+    if (!enabledRef.current) return;
     if (p === "holding" || p === "ready") return;
     if ((p === "idle" || p === "stopped") && inspection) return; // inspection starts on release
     go("holding");
@@ -78,10 +84,15 @@ export function useSpeedTimer({
   const up = useCallback(() => {
     const p = phaseRef.current;
     if (ignoreUp.current) {
+      // the release of the key or finger that stopped the timer
       ignoreUp.current = false;
       return;
     }
     if (holdTimer.current) clearTimeout(holdTimer.current);
+    if (!enabledRef.current) {
+      if (p === "holding" || p === "ready") go(inspection && inspectStart.current ? "inspecting" : "idle");
+      return;
+    }
     if ((p === "idle" || p === "stopped") && inspection) {
       inspectedFor.current = null;
       inspectStart.current = performance.now();
@@ -109,11 +120,11 @@ export function useSpeedTimer({
 
   // keyboard: space holds/starts, any key stops, Escape cancels
   useEffect(() => {
-    if (!enabled) return;
     const kd = (e: KeyboardEvent) => {
+      if (!enabledRef.current && phaseRef.current !== "running") return;
       if (e.repeat) return e.code === "Space" && e.preventDefault();
       const t = e.target as HTMLElement | null;
-      if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return;
+      if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable)) return;
       if (e.key === "Escape") return cancel();
       if (phaseRef.current === "running") {
         e.preventDefault();
@@ -125,7 +136,7 @@ export function useSpeedTimer({
       }
     };
     const ku = (e: KeyboardEvent) => {
-      if (e.code === "Space" || ignoreUp.current) {
+      if (ignoreUp.current || (enabledRef.current && e.code === "Space")) {
         e.preventDefault();
         up();
       }
@@ -136,7 +147,7 @@ export function useSpeedTimer({
       window.removeEventListener("keydown", kd);
       window.removeEventListener("keyup", ku);
     };
-  }, [enabled, down, up, cancel]);
+  }, [down, up, cancel]);
 
   return {
     phase,

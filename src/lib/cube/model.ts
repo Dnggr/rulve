@@ -218,8 +218,8 @@ export function parseAlg(alg: string): string[] {
 
 export function invertMove(token: string): string {
   const p = parseMove(token);
-  if (token.endsWith("2")) return token;
-  return token.endsWith("'") ? p.base : p.base + "'";
+  if (p.token.endsWith("2")) return p.token;
+  return p.token.endsWith("'") ? p.base : p.base + "'";
 }
 
 export function invertAlg(tokens: string[]): string[] {

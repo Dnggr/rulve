@@ -3,6 +3,7 @@ import F2LDiagram from "@/components/F2LDiagram";
 import HeroCube from "@/components/HeroCube";
 import LastLayerDiagram from "@/components/LastLayerDiagram";
 import SiteNav from "@/components/SiteNav";
+import BackupPanel from "@/components/BackupPanel";
 import { applyMoves, invertAlg, parseAlg, solvedState } from "@/lib/cube/model";
 
 const caseOf = (alg: string) => applyMoves(solvedState(), invertAlg(parseAlg(alg)));
@@ -177,6 +178,10 @@ export default function Home() {
             <p className="mt-2 text-sm text-muted leading-relaxed">Drill single cases against the clock, and practise planning the cross before you touch the cube.</p>
           </Link>
         </div>
+      </section>
+
+      <section id="backup" className="mx-auto max-w-6xl px-5 mt-20 md:mt-28 scroll-mt-6">
+        <BackupPanel />
       </section>
 
       <section className="mx-auto max-w-6xl px-5 mt-20 md:mt-28 mb-10">

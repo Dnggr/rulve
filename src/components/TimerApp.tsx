@@ -8,15 +8,35 @@ import { StartHint, StopHint } from "./TimerPad";
 import { useSpeedTimer } from "./useSpeedTimer";
 import { applyMoves, randomScramble, solvedState } from "@/lib/cube/model";
 import { randomScrambleRS, warmSolver } from "@/lib/solver/client";
-import { averageOf, bestAverage, bestSingle, formatSolve, formatTime, mean, result, type Penalty, type Solve } from "@/lib/timer/stats";
+import Link from "next/link";
+import { averageOf, bestAverage, bestSingle, formatAverage, formatSolve, formatTime, mean, result, type Penalty, type Solve } from "@/lib/timer/stats";
 
 const STORE = "rulve:timer:v1";
 const MAX_SOLVES = 1000;
 
-interface Saved {
+interface Session {
+  id: string;
+  name: string;
   solves: Solve[];
+}
+
+interface Saved {
+  sessions: Session[];
+  current: string;
   inspection: boolean;
 }
+
+/** v1 kept one flat list of solves; it becomes the first session. */
+type SavedV1 = { solves?: Solve[]; inspection?: boolean };
+
+const freshSession = (name: string): Session => ({ id: crypto.randomUUID(), name, solves: [] });
+
+/** Avg-of-N tiles: value plus a hint with the best one or how many solves are still needed. */
+const avgStat = (solves: Solve[], n: number) => ({
+  label: `Avg of ${n}`,
+  value: formatAverage(averageOf(solves, n)),
+  hint: solves.length < n ? `${n - solves.length} more to go` : `best ${formatAverage(bestAverage(solves, n))}`,
+});
 
 /** Fetch an official-style scramble, falling back to random moves if the worker fails. */
 async function getScramble(): Promise<string[]> {
@@ -28,7 +48,19 @@ async function getScramble(): Promise<string[]> {
 }
 
 export default function TimerApp() {
-  const [solves, setSolves] = useState<Solve[]>([]);
+  const [sessions, setSessions] = useState<Session[]>(() => [{ id: "main", name: "Main", solves: [] }]);
+  const [currentId, setCurrentId] = useState("main");
+  const session = sessions.find((x) => x.id === currentId) ?? sessions[0];
+  const solves = session.solves;
+  /** update the solves of one session (the current one by default) */
+  const setSolves = useCallback(
+    (u: Solve[] | ((s: Solve[]) => Solve[]), id: string = session.id) =>
+      setSessions((ss) => ss.map((x) => (x.id === id ? { ...x, solves: typeof u === "function" ? u(x.solves) : u } : x))),
+    [session.id],
+  );
+  /** naming a new session or renaming the current one */
+  const [naming, setNaming] = useState<{ mode: "new" | "rename"; value: string } | null>(null);
+  const [confirmDropSession, setConfirmDropSession] = useState(false);
   const [inspection, setInspection] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [scramble, setScramble] = useState<string[] | null>(null);
@@ -36,17 +68,21 @@ export default function TimerApp() {
   const [confirmClear, setConfirmClear] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
   const [newBest, setNewBest] = useState(false);
+  /** the solve just timed; the big display and its +2/DNF buttons belong to it (and vanish if it's deleted) */
+  const [doneId, setDoneId] = useState<string | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
   /** the solves as they were before the last delete, so it can be undone */
-  const [undo, setUndo] = useState<{ solves: Solve[]; text: string } | null>(null);
+  const [undo, setUndo] = useState<{ sessionId: string; solves: Solve[]; text: string } | null>(null);
   const undoTimer = useRef<number | null>(null);
 
   useEffect(() => {
     try {
-      const saved = JSON.parse(localStorage.getItem(STORE) ?? "null") as Saved | null;
+      const saved = JSON.parse(localStorage.getItem(STORE) ?? "null") as (Saved & SavedV1) | null;
       if (saved) {
+        const list = Array.isArray(saved.sessions) && saved.sessions.length ? saved.sessions : [{ id: "main", name: "Main", solves: saved.solves ?? [] }];
         // eslint-disable-next-line react-hooks/set-state-in-effect -- loading saved data once on mount
-        setSolves(saved.solves ?? []);
+        setSessions(list);
+        setCurrentId(list.some((x) => x.id === saved.current) ? saved.current : list[0].id);
         setInspection(!!saved.inspection);
       }
     } catch {}
@@ -57,8 +93,12 @@ export default function TimerApp() {
   }, []);
 
   useEffect(() => {
-    if (loaded) localStorage.setItem(STORE, JSON.stringify({ solves: solves.slice(-MAX_SOLVES), inspection } satisfies Saved));
-  }, [solves, inspection, loaded]);
+    if (loaded)
+      localStorage.setItem(
+        STORE,
+        JSON.stringify({ sessions: sessions.map((x) => ({ ...x, solves: x.solves.slice(-MAX_SOLVES) })), current: session.id, inspection } satisfies Saved),
+      );
+  }, [sessions, session.id, inspection, loaded]);
 
   const newScramble = useCallback(() => {
     setScramble(null);
@@ -72,18 +112,19 @@ export default function TimerApp() {
       const solve: Solve = { id: crypto.randomUUID(), ms, penalty, scramble: (scramble ?? []).join(" "), at: Date.now() };
       const before = bestSingle(solves);
       setNewBest(before !== null && result(solve) < before);
+      setDoneId(solve.id);
       setSolves((s) => [...s, solve]);
       newScramble();
     },
-    [scramble, newScramble, solves],
+    [scramble, newScramble, solves, setSolves],
   );
 
-  const timer = useSpeedTimer({ inspection, onDone, enabled: !!scramble && !confirmClear });
+  const timer = useSpeedTimer({ inspection, onDone, enabled: !!scramble && !confirmClear && !naming });
   const focus = timer.phase !== "idle" && timer.phase !== "stopped";
 
   const setPenalty = (id: string, p: Penalty) => setSolves((s) => s.map((x) => (x.id === id ? { ...x, penalty: x.penalty === p ? "ok" : p } : x)));
   const offerUndo = (text: string) => {
-    setUndo({ solves, text });
+    setUndo({ sessionId: session.id, solves, text });
     if (undoTimer.current) clearTimeout(undoTimer.current);
     undoTimer.current = window.setTimeout(() => setUndo(null), 7000);
   };
@@ -100,14 +141,16 @@ export default function TimerApp() {
       () => {},
     );
   };
-  const last = solves[solves.length - 1];
+  const last = solves.find((x) => x.id === doneId);
 
   const stats = useMemo(
     () => [
       { label: "Best", value: formatTime(bestSingle(solves)), hint: "fastest solve" },
-      { label: "Avg of 5", value: formatTime(averageOf(solves, 5)), hint: solves.length < 5 ? `${5 - solves.length} more to go` : `best ${formatTime(bestAverage(solves, 5))}` },
-      { label: "Avg of 12", value: formatTime(averageOf(solves, 12)), hint: solves.length < 12 ? `${12 - solves.length} more to go` : `best ${formatTime(bestAverage(solves, 12))}` },
-      { label: "Mean", value: formatTime(mean(solves)), hint: `${solves.length} ${solves.length === 1 ? "solve" : "solves"}` },
+      avgStat(solves, 5),
+      avgStat(solves, 12),
+      { label: "Mean", value: formatAverage(mean(solves)), hint: `${solves.length} ${solves.length === 1 ? "solve" : "solves"}` },
+      avgStat(solves, 50),
+      avgStat(solves, 100),
     ],
     [solves],
   );
@@ -124,7 +167,7 @@ export default function TimerApp() {
   }
   if (timer.phase === "holding") tone = "text-[#ff5c7a]";
   if (timer.phase === "ready") tone = "text-[#3ddc84]";
-  if (timer.phase === "stopped" && last) big = formatSolve(last);
+  if (timer.phase === "stopped") big = last ? formatSolve(last) : formatTime(0);
 
   const hint =
     timer.phase === "idle" || timer.phase === "stopped"
@@ -214,7 +257,30 @@ export default function TimerApp() {
         {/* stats */}
         {!focus && (
           <aside className="mt-4 md:mt-3 space-y-4">
-            <div className="grid grid-cols-4 md:grid-cols-2 gap-2">
+            <SessionBar
+              sessions={sessions}
+              current={session}
+              naming={naming}
+              setNaming={setNaming}
+              confirmDrop={confirmDropSession}
+              setConfirmDrop={setConfirmDropSession}
+              onPick={(id) => {
+                setCurrentId(id);
+                setConfirmClear(false);
+              }}
+              onCreate={(name) => {
+                const s = freshSession(name);
+                setSessions((ss) => [...ss, s]);
+                setCurrentId(s.id);
+              }}
+              onRename={(name) => setSessions((ss) => ss.map((x) => (x.id === session.id ? { ...x, name } : x)))}
+              onDrop={() => {
+                const rest = sessions.filter((x) => x.id !== session.id);
+                setSessions(rest);
+                setCurrentId(rest[0].id);
+              }}
+            />
+            <div className="grid grid-cols-3 md:grid-cols-2 gap-2">
               {stats.map((s) => (
                 <div key={s.label} className="glass rounded-2xl p-2.5 md:p-3">
                   <p className="text-[11px] text-muted whitespace-nowrap">{s.label}</p>
@@ -238,7 +304,7 @@ export default function TimerApp() {
                 </div>
                 <div>
                   <dt className="text-fg font-semibold inline">Avg of 12. </dt>
-                  <dd className="inline">The same idea over your last 12 solves.</dd>
+                  <dd className="inline">The same idea over your last 12 solves. Avg of 50 and 100 show how steady you are over a long practice.</dd>
                 </div>
                 <div>
                   <dt className="text-fg font-semibold inline">Mean. </dt>
@@ -309,7 +375,7 @@ export default function TimerApp() {
                                 {formatSolve(s)}
                               </button>
                             </td>
-                            <td className="font-mono text-muted">{formatTime(averageOf(solves.slice(0, i + 1), 5))}</td>
+                            <td className="font-mono text-muted">{formatAverage(averageOf(solves.slice(0, i + 1), 5))}</td>
                             <td className="text-right whitespace-nowrap">
                               <button onClick={() => setPenalty(s.id, "+2")} aria-pressed={s.penalty === "+2"} className={`text-xs px-2.5 py-2 ${s.penalty === "+2" ? "text-[#ff8da1] font-semibold" : "text-muted hover:text-fg"}`}>
                                 +2
@@ -329,9 +395,14 @@ export default function TimerApp() {
                                   <p className="text-muted">{new Date(s.at).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}</p>
                                   <p className="font-mono mt-1 break-words leading-relaxed">{s.scramble || "No scramble saved"}</p>
                                   {s.scramble && (
-                                    <button className="text-cube-y mt-1.5" onClick={() => copy(s.scramble, s.id)}>
-                                      {copied === s.id ? "Copied" : "Copy scramble"}
-                                    </button>
+                                    <div className="flex gap-4 mt-1.5">
+                                      <button className="text-cube-y" onClick={() => copy(s.scramble, s.id)}>
+                                        {copied === s.id ? "Copied" : "Copy scramble"}
+                                      </button>
+                                      <Link className="text-cube-y" href={`/solve?scramble=${encodeURIComponent(s.scramble)}`}>
+                                        Show me a solution
+                                      </Link>
+                                    </div>
                                   )}
                                 </div>
                               </td>
@@ -345,7 +416,7 @@ export default function TimerApp() {
               {solves.length > 0 &&
                 (confirmClear ? (
                   <div className="mt-3 flex items-center gap-2 text-xs">
-                    <span>Delete all {solves.length} solves?</span>
+                    <span>Delete all {solves.length} solves in {session.name}?</span>
                     <button
                       className="text-[#ff8da1] font-semibold"
                       onClick={() => {
@@ -362,11 +433,17 @@ export default function TimerApp() {
                   </div>
                 ) : (
                   <button className="mt-3 text-xs text-muted hover:text-fg" onClick={() => setConfirmClear(true)}>
-                    Clear all solves
+                    Clear this session
                   </button>
                 ))}
               {solves.length > 30 && <p className="text-[11px] text-muted mt-3">Showing your latest 30 of {solves.length}.</p>}
-              <p className="text-[11px] text-muted mt-3">Tap a time to see its scramble. Saved on this device only.</p>
+              <p className="text-[11px] text-muted mt-3">
+                Tap a time to see its scramble. Saved on this device only:{" "}
+                <Link href="/#backup" className="text-cube-y">
+                  back up or move to another device
+                </Link>
+                .
+              </p>
             </div>
           </aside>
         )}
@@ -378,7 +455,7 @@ export default function TimerApp() {
           <button
             className="rounded-full bg-cube-y text-black font-semibold text-xs px-3.5 py-1.5"
             onClick={() => {
-              setSolves(undo.solves);
+              setSolves(undo.solves, undo.sessionId);
               setUndo(null);
             }}
           >
@@ -387,5 +464,124 @@ export default function TimerApp() {
         </div>
       )}
     </main>
+  );
+}
+
+function SessionBar({
+  sessions,
+  current,
+  naming,
+  setNaming,
+  confirmDrop,
+  setConfirmDrop,
+  onPick,
+  onCreate,
+  onRename,
+  onDrop,
+}: {
+  sessions: Session[];
+  current: Session;
+  naming: { mode: "new" | "rename"; value: string } | null;
+  setNaming: (n: { mode: "new" | "rename"; value: string } | null) => void;
+  confirmDrop: boolean;
+  setConfirmDrop: (v: boolean) => void;
+  onPick: (id: string) => void;
+  onCreate: (name: string) => void;
+  onRename: (name: string) => void;
+  onDrop: () => void;
+}) {
+  const submit = () => {
+    if (!naming) return;
+    const name = naming.value.trim().slice(0, 30);
+    if (!name) return;
+    if (naming.mode === "new") onCreate(name);
+    else onRename(name);
+    setNaming(null);
+  };
+  if (naming)
+    return (
+      <form
+        className="glass rounded-2xl p-3 flex items-center gap-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          submit();
+        }}
+      >
+        <input
+          autoFocus
+          value={naming.value}
+          onChange={(e) => setNaming({ ...naming, value: e.target.value })}
+          onKeyDown={(e) => e.key === "Escape" && setNaming(null)}
+          maxLength={30}
+          placeholder="Session name, like One-handed"
+          aria-label={naming.mode === "new" ? "Name of the new session" : "New name for this session"}
+          className="flex-1 min-w-0 rounded-xl bg-black/30 ring-1 ring-white/10 focus:ring-cube-y/60 outline-none px-3 py-2 text-sm"
+        />
+        <button type="submit" className="btn btn-primary px-3.5 py-2 text-xs" disabled={!naming.value.trim()}>
+          {naming.mode === "new" ? "Create" : "Save"}
+        </button>
+        <button type="button" className="text-xs text-muted px-1" onClick={() => setNaming(null)}>
+          Cancel
+        </button>
+      </form>
+    );
+  return (
+    <div className="glass rounded-2xl p-3">
+      <div className="flex items-center gap-2">
+        <label className="text-xs text-muted shrink-0" htmlFor="timer-session">
+          Session
+        </label>
+        <select
+          id="timer-session"
+          value={current.id}
+          onChange={(e) => {
+            setConfirmDrop(false);
+            onPick(e.target.value);
+          }}
+          className="flex-1 min-w-0 rounded-xl bg-black/30 ring-1 ring-white/10 px-2.5 py-2 text-sm"
+        >
+          {sessions.map((x) => (
+            <option key={x.id} value={x.id}>
+              {x.name} ({x.solves.length})
+            </option>
+          ))}
+        </select>
+        <button className="btn btn-ghost px-3 py-2 text-xs shrink-0" onClick={() => setNaming({ mode: "new", value: "" })}>
+          + New
+        </button>
+      </div>
+      <div className="flex items-center gap-4 mt-2 text-xs">
+        {confirmDrop ? (
+          <>
+            <span>
+              Delete {current.name} and its {current.solves.length} solves?
+            </span>
+            <button
+              className="text-[#ff8da1] font-semibold"
+              onClick={() => {
+                onDrop();
+                setConfirmDrop(false);
+              }}
+            >
+              Yes, delete
+            </button>
+            <button className="text-muted" onClick={() => setConfirmDrop(false)}>
+              Keep it
+            </button>
+          </>
+        ) : (
+          <>
+            <button className="text-muted hover:text-fg" onClick={() => setNaming({ mode: "rename", value: current.name })}>
+              Rename
+            </button>
+            {sessions.length > 1 && (
+              <button className="text-muted hover:text-fg" onClick={() => setConfirmDrop(true)}>
+                Delete session
+              </button>
+            )}
+          </>
+        )}
+      </div>
+    </div>
   );
 }

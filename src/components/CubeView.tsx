@@ -107,7 +107,9 @@ export default function CubeView({ state, highlight, autoRotate = false, interac
 
     const scene = new THREE.Scene();
     const pmrem = new THREE.PMREMGenerator(renderer);
-    const envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    const room = new RoomEnvironment();
+    const envTex = pmrem.fromScene(room, 0.04).texture;
+    room.dispose(); // only needed to bake the lighting
     scene.environment = envTex;
     scene.environmentIntensity = 0.35;
 
@@ -346,6 +348,8 @@ export default function CubeView({ state, highlight, autoRotate = false, interac
       envTex.dispose();
       pmrem.dispose();
       renderer.dispose();
+      // free the WebGL context now instead of waiting for garbage collection (browsers cap how many can be open)
+      renderer.forceContextLoss();
       renderer.domElement.remove();
       api.current = null;
     };

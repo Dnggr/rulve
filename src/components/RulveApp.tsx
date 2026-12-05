@@ -5,6 +5,7 @@ import { masterSolution } from "@/lib/cube/master";
 import { solveShortest, warmSolver } from "@/lib/solver/client";
 import { useEffect, useState } from "react";
 import InputScreen, { emptyEditor } from "./InputScreen";
+import { scrambledCube } from "@/lib/cube/scramble";
 import SolvePlayer from "./SolvePlayer";
 import { Logo } from "./ui";
 import { solve, type Method, type Solution } from "@/lib/cube/beginner";
@@ -37,6 +38,8 @@ export default function RulveApp() {
   const [error, setError] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
   const [autoDemo, setAutoDemo] = useState(false);
+  /** a message shown above the editor, e.g. after "my cube doesn't match" */
+  const [notice, setNotice] = useState<string | null>(null);
 
   // restore the last cube (client only)
   useEffect(() => {
@@ -48,9 +51,19 @@ export default function RulveApp() {
       setEditor(Uint8Array.from(saved.editor, Number));
     }
     // a level card on the home page links here with ?method=…
-    const wanted = new URLSearchParams(window.location.search).get("method");
+    const params = new URLSearchParams(window.location.search);
+    const wanted = params.get("method");
     if (wanted && ["beginner", "intermediate", "advanced", "master"].includes(wanted)) setMethod(wanted as Method);
-    if (window.location.hash === "#demo" || wanted) {
+    // the timer links here with ?scramble=… ("show me a solution")
+    const scramble = params.get("scramble");
+    if (scramble) {
+      const r = scrambledCube(scramble, saved?.mirrored ?? false);
+      if (r.ok) {
+        setEditor(r.state);
+        setNotice(`Filled in from the scramble ${scramble.trim()}. Pick a method and press Solve.`);
+      }
+    }
+    if (window.location.hash === "#demo" || wanted || scramble) {
       if (window.location.hash === "#demo") setAutoDemo(true);
       history.replaceState(null, "", window.location.pathname);
     }
@@ -73,11 +86,19 @@ export default function RulveApp() {
       let solution: Solution;
       if (method === "master") {
         setThinking(true);
-        const moves = await solveShortest(s);
+        let moves: string[];
+        try {
+          moves = await solveShortest(s);
+        } catch (e) {
+          console.error(e);
+          setError("This device couldn't find the shortest solution. Try again, or pick the Advanced method.");
+          return;
+        }
         solution = masterSolution(s, moves, solve(s, "advanced").moveCount);
       } else solution = solve(s, method);
       setSolving({ start: s, solution });
       setError(null);
+      setNotice(null);
       window.scrollTo({ top: 0 });
     } catch (e) {
       console.error(e);
@@ -121,7 +142,20 @@ export default function RulveApp() {
       {!ready ? (
         <div className="flex-1 grid place-items-center text-muted text-sm">Loading…</div>
       ) : solving ? (
-        <SolvePlayer key={stateToString(solving.start)} start={solving.start} solution={solving.solution} onExit={() => setSolving(null)} />
+        <SolvePlayer
+          key={stateToString(solving.start)}
+          start={solving.start}
+          solution={solving.solution}
+          onExit={() => setSolving(null)}
+          onMismatch={(state, done) => {
+            setEditor(state);
+            setSolving(null);
+            setNotice(
+              `We filled in where your cube should be after ${done} ${done === 1 ? "move" : "moves"}. Hold it the same way, fix any stickers that look different on your cube (or scan it again), then press Solve to get a new solution from there.`,
+            );
+            window.scrollTo({ top: 0 });
+          }}
+        />
       ) : (
         <InputScreen
           editor={editor}
@@ -131,6 +165,8 @@ export default function RulveApp() {
           method={method}
           onMethodChange={setMethod}
           onSolve={startSolve}
+          notice={notice}
+          onDismissNotice={() => setNotice(null)}
           autoDemo={autoDemo}
         />
       )}

@@ -14,6 +14,8 @@ import {
   COLOR_NAMES,
   DEFAULT_SCHEME,
   MIRRORED_SCHEME,
+  ORANGE,
+  RED,
   SLOTS,
   applyMoves,
   centerSlot,
@@ -25,6 +27,7 @@ import {
   type Face,
 } from "@/lib/cube/model";
 import { validateCube, type ValidationIssue } from "@/lib/cube/validate";
+import { scrambledCube } from "@/lib/cube/scramble";
 import { FACE_LABEL, FACE_ORDER, neighbours } from "@/lib/cube/faces";
 
 const ORDER = FACE_ORDER;
@@ -48,9 +51,11 @@ interface Props {
   autoDemo?: boolean;
   method: Method;
   onMethodChange: (m: Method) => void;
+  notice?: string | null;
+  onDismissNotice?: () => void;
 }
 
-export default function InputScreen({ editor, mirrored, onChange, onMirroredChange, onSolve, autoDemo, method, onMethodChange }: Props) {
+export default function InputScreen({ editor, mirrored, onChange, onMirroredChange, onSolve, autoDemo, method, onMethodChange, notice, onDismissNotice }: Props) {
   const [face, setFace] = useState<Face>("F");
   const [brush, setBrush] = useState<ColorId>(2);
   const [issues, setIssues] = useState<ValidationIssue[] | null>(null);
@@ -60,6 +65,19 @@ export default function InputScreen({ editor, mirrored, onChange, onMirroredChan
   const [scanOpen, setScanOpen] = useState(false);
   /** stickers the camera wasn't sure about; cleared as the user touches them */
   const [uncertain, setUncertain] = useState<Set<number>>(() => new Set());
+  const [typing, setTyping] = useState(false);
+  const [scrambleText, setScrambleText] = useState("");
+  const [scrambleError, setScrambleError] = useState<string | null>(null);
+  const applyScramble = () => {
+    const r = scrambledCube(scrambleText, mirrored);
+    if (!r.ok) return setScrambleError(r.error);
+    onChange(r.state);
+    setIssues(null);
+    setUncertain(new Set());
+    setScrambleError(null);
+    setTyping(false);
+    setFace("F");
+  };
 
   useEffect(() => {
     cube.current?.focusFace(face);
@@ -126,9 +144,12 @@ export default function InputScreen({ editor, mirrored, onChange, onMirroredChan
 
   const setMirror = (m: boolean) => {
     const next = editor.slice();
-    const scheme = m ? MIRRORED_SCHEME : DEFAULT_SCHEME;
-    next[centerSlot("R")] = scheme.R;
-    next[centerSlot("L")] = scheme.L;
+    // swap the red and orange centres wherever they are (the cube may be held turned, e.g. after "my cube doesn't match")
+    if (m !== mirrored)
+      for (const f of ORDER) {
+        const c = next[centerSlot(f)];
+        if (c === RED || c === ORANGE) next[centerSlot(f)] = c === RED ? ORANGE : RED;
+      }
     onMirroredChange(m);
     onChange(next);
     setIssues(null);
@@ -229,6 +250,12 @@ export default function InputScreen({ editor, mirrored, onChange, onMirroredChan
           <button className="text-muted hover:text-fg inline-flex items-center gap-1.5" onClick={clear}>
             <Icon.Eraser width={15} height={15} /> Clear all
           </button>
+          <button className="text-muted hover:text-fg inline-flex items-center gap-1.5" onClick={() => setTyping((t) => !t)} aria-expanded={typing}>
+            <span className="font-mono text-[13px] leading-none" aria-hidden>
+              R U
+            </span>{" "}
+            Type a scramble
+          </button>
           <label className="text-muted inline-flex items-center gap-2 ml-auto cursor-pointer">
             <input type="checkbox" checked={mirrored} onChange={(e) => setMirror(e.target.checked)} className="accent-[var(--cube-y)]" />
             Red is on the right
@@ -237,6 +264,39 @@ export default function InputScreen({ editor, mirrored, onChange, onMirroredChan
         <p className="text-[11px] text-muted -mt-2">
           Standard cubes: yellow on top + green in front puts <b className="text-cube-o">orange</b> on the right. If yours has red there, tick the box.
         </p>
+        {typing && (
+          <form
+            className="fade-up rounded-2xl bg-black/30 ring-1 ring-white/8 p-3"
+            onSubmit={(e) => {
+              e.preventDefault();
+              applyScramble();
+            }}
+          >
+            <label className="block text-xs text-muted mb-2">
+              Mixed your cube with a known scramble (from a timer or a competition)? Type it here. It&apos;s done on a solved cube held with yellow on top and green in front.
+              <input
+                value={scrambleText}
+                onChange={(e) => {
+                  setScrambleText(e.target.value);
+                  setScrambleError(null);
+                }}
+                placeholder="R U R' U' F2 D L2 …"
+                autoCapitalize="off"
+                autoCorrect="off"
+                spellCheck={false}
+                className="mt-2 w-full rounded-xl bg-black/40 ring-1 ring-white/10 focus:ring-cube-y/60 outline-none px-3 py-2.5 font-mono text-sm text-fg"
+              />
+            </label>
+            {scrambleError && (
+              <p className="text-xs text-[#ff8da1] mb-2" role="alert">
+                {scrambleError}
+              </p>
+            )}
+            <button type="submit" className="btn btn-primary w-full py-2.5 text-sm" disabled={!scrambleText.trim()}>
+              Fill in my cube
+            </button>
+          </form>
+        )}
     </>
   );
 
@@ -275,6 +335,17 @@ export default function InputScreen({ editor, mirrored, onChange, onMirroredChan
             <Icon.Camera width={20} height={20} /> Scan with camera
           </button>
         </div>
+
+        {notice && (
+          <div className="fade-up -mt-1 text-xs rounded-xl bg-cube-y/10 ring-1 ring-cube-y/30 p-2.5 flex gap-2 items-start" role="status">
+            <p className="flex-1 leading-relaxed">{notice}</p>
+            {onDismissNotice && (
+              <button className="text-muted hover:text-fg shrink-0 -m-1 p-1" onClick={onDismissNotice} aria-label="Dismiss">
+                <Icon.Close width={14} height={14} />
+              </button>
+            )}
+          </div>
+        )}
 
         {uncertain.size > 0 && (
           <p className="fade-up -mt-1 text-xs rounded-xl bg-white/5 ring-1 ring-white/10 p-2.5">
@@ -366,12 +437,17 @@ export default function InputScreen({ editor, mirrored, onChange, onMirroredChan
                 const v = editor[slot];
                 const isCenter = cell === 4;
                 return (
-                  <div
+                  <button
+                    type="button"
                     key={cell}
                     data-slot={slot}
-                    role="button"
-                    aria-label={isCenter ? `Centre, ${cname(v)}` : `Sticker ${cell + 1}, ${v === EMPTY ? "empty" : cname(v)}`}
-                    className={`w-[clamp(54px,17vw,78px)] aspect-square rounded-xl flex items-center justify-center transition-[background,transform] duration-150 ${
+                    // pointer painting is handled by the grid (so you can drag); this is for keyboard and switch users
+                    onClick={(e) => e.detail === 0 && paint(slot)}
+                    aria-disabled={isCenter || undefined}
+                    aria-label={
+                      isCenter ? `Centre, ${cname(v)}, can't be changed` : `Sticker ${cell + 1}, ${v === EMPTY ? "empty" : cname(v)}. Paint ${cname(brush)}`
+                    }
+                    className={`w-[clamp(54px,17vw,78px)] aspect-square rounded-xl flex items-center justify-center transition-[background,transform] duration-150 focus-visible:outline-3 focus-visible:outline-white focus-visible:outline-offset-2 ${
                       isCenter ? "cursor-default" : "cursor-pointer active:scale-95"
                     } ${badSlots.has(slot) ? "error-ring" : uncertain.has(slot) ? "outline-2 outline-dashed outline-white outline-offset-2" : ""}`}
                     style={{
@@ -383,7 +459,7 @@ export default function InputScreen({ editor, mirrored, onChange, onMirroredChan
                     {!isCenter && uncertain.has(slot) && (
                       <span className="text-lg font-bold text-black/55 pointer-events-none">?</span>
                     )}
-                  </div>
+                  </button>
                 );
               })}
             </div>

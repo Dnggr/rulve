@@ -57,6 +57,12 @@ export function formatTime(ms: number | null): string {
   return min ? `${min}:${sec.padStart(5, "0")}` : sec;
 }
 
+/** Averages and means are rounded to the hundredth (singles are truncated). */
+export function formatAverage(ms: number | null): string {
+  if (ms === null || ms === Infinity) return formatTime(ms);
+  return formatTime(Math.round(ms / 10) * 10);
+}
+
 export const formatSolve = (s: Solve) =>
   s.penalty === "dnf" ? `DNF(${formatTime(s.ms)})` : s.penalty === "+2" ? `${formatTime(s.ms + 2000)}+` : formatTime(s.ms);
 

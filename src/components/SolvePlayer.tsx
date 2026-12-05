@@ -38,9 +38,11 @@ interface Props {
   start: CubeState;
   solution: Solution;
   onExit: () => void;
+  /** "my cube doesn't match": go back to the editor with the state the cube should be in now */
+  onMismatch?: (state: CubeState, movesDone: number) => void;
 }
 
-export default function SolvePlayer({ start, solution, onExit }: Props) {
+export default function SolvePlayer({ start, solution, onExit, onMismatch }: Props) {
   const cube = useRef<CubeViewHandle>(null);
   const runId = useRef(0);
   const pauseReq = useRef(false);
@@ -67,6 +69,8 @@ export default function SolvePlayer({ start, solution, onExit }: Props) {
   const [showHelp, setShowHelp] = useState(false);
   const [showIntro, setShowIntro] = useState(true);
   const [showOutline, setShowOutline] = useState(false);
+  const [showMismatch, setShowMismatch] = useState(false);
+  const overlayOpen = showIntro || showHelp || showOutline || showMismatch;
   const body = useRef<HTMLDivElement>(null);
 
   // keep the screen on: your hands are busy with the cube
@@ -170,14 +174,19 @@ export default function SolvePlayer({ start, solution, onExit }: Props) {
   };
 
   // keyboard shortcuts
-  const keys = useRef({ nextMove, prevMove, playStep, nextStep, prevStep });
+  const keys = useRef({ nextMove, prevMove, playStep, nextStep, prevStep, overlayOpen });
   useEffect(() => {
-    keys.current = { nextMove, prevMove, playStep, nextStep, prevStep };
+    keys.current = { nextMove, prevMove, playStep, nextStep, prevStep, overlayOpen };
   });
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement) return;
       const k = keys.current;
+      // a popup is open: leave the keys to it
+      if (k.overlayOpen) return;
+      // Space on a focused button or link should press it, not start playback
+      const t = e.target as HTMLElement | null;
+      if (e.key === " " && t?.closest("button,a,summary,select,textarea,[role=button]")) return;
       if (e.key === "ArrowRight") (e.shiftKey ? k.nextStep : k.nextMove)();
       else if (e.key === "ArrowLeft") (e.shiftKey ? k.prevStep : k.prevMove)();
       else if (e.key === " ") {
@@ -511,9 +520,22 @@ export default function SolvePlayer({ start, solution, onExit }: Props) {
               </button>
             </div>
             <div className="flex items-center justify-between mt-2.5">
-              <button onClick={onExit} className="text-xs text-muted hover:text-fg inline-flex items-center gap-1">
-                <Icon.Back width={14} height={14} /> Edit cube
-              </button>
+              <div className="flex items-center gap-3">
+                <button onClick={onExit} className="text-xs text-muted hover:text-fg inline-flex items-center gap-1">
+                  <Icon.Back width={14} height={14} /> Edit cube
+                </button>
+                {onMismatch && (
+                  <button
+                    onClick={() => {
+                      if (playing) jump(cursor);
+                      setShowMismatch(true);
+                    }}
+                    className="text-xs text-cube-y/90 hover:text-cube-y"
+                  >
+                    Cube doesn&apos;t match?
+                  </button>
+                )}
+              </div>
               <div className="flex items-center gap-1 rounded-lg bg-white/5 p-0.5" role="group" aria-label="Speed">
                 {SPEEDS.map((s, i) => (
                   <button
@@ -555,6 +577,46 @@ export default function SolvePlayer({ start, solution, onExit }: Props) {
             </button>
             <button className="btn btn-primary flex-1 py-3" onClick={() => setShowIntro(false)}>
               Got it
+            </button>
+          </div>
+        </Modal>
+      )}
+
+      {showMismatch && onMismatch && (
+        <Modal onClose={() => setShowMismatch(false)}>
+          <h2 className="font-[family-name:var(--font-display)] text-xl font-bold">Your cube looks different?</h2>
+          <p className="text-sm text-muted mt-1 leading-relaxed">It happens to everyone: a turn the wrong way, one turn too many, or the cube held differently.</p>
+          <ol className="mt-4 space-y-3 text-sm">
+            <li className="flex gap-3">
+              <span className="shrink-0 w-6 h-6 rounded-full bg-white/10 text-xs font-semibold grid place-items-center">1</span>
+              <span className="leading-relaxed">
+                Check you&apos;re holding it with <b>{COLOR_NAMES[centerColor(states[cursor], "U") as ColorId]}</b> on top and{" "}
+                <b>{COLOR_NAMES[centerColor(states[cursor], "F") as ColorId]}</b> facing you, like the 3D cube.
+              </span>
+            </li>
+            <li className="flex gap-3">
+              <span className="shrink-0 w-6 h-6 rounded-full bg-white/10 text-xs font-semibold grid place-items-center">2</span>
+              <span className="leading-relaxed">
+                Just made a slip? Undo it on your cube (turn the same face back), or step back with <b>Previous move</b> until the 3D cube matches yours.
+              </span>
+            </li>
+            <li className="flex gap-3">
+              <span className="shrink-0 w-6 h-6 rounded-full bg-white/10 text-xs font-semibold grid place-items-center">3</span>
+              <span className="leading-relaxed">
+                Still lost? Copy your cube as it is now. We&apos;ll fill in where it should be, you fix the stickers that differ (or scan it), and you get a new solution from
+                there.
+              </span>
+            </li>
+          </ol>
+          <div className="mt-5 flex gap-2">
+            <button className="btn btn-ghost flex-1 py-3" onClick={() => setShowMismatch(false)}>
+              Keep going
+            </button>
+            <button
+              className="btn btn-primary flex-1 py-3"
+              onClick={() => onMismatch(states[cursor], flat.slice(0, cursor).filter((m) => !isRotation(m.token)).length)}
+            >
+              Fix my cube
             </button>
           </div>
         </Modal>

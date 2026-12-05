@@ -212,3 +212,14 @@ describe("intermediate solver (4-look last layer)", () => {
     console.log(`intermediate avg moves ${(total / 1500).toFixed(1)}`);
   });
 });
+
+describe("invertMove spellings", () => {
+  it("inverts every spelling the parser accepts", async () => {
+    const { invertMove } = await import("./model");
+    expect(invertMove("R2'")).toBe("R2");
+    expect(invertMove("R3")).toBe("R");
+    expect(invertMove("R’")).toBe("R");
+    expect(invertMove("Rw")).toBe("r'");
+    expect(invertMove("U'")).toBe("U");
+  });
+});

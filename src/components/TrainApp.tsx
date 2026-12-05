@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import CubeNet from "./CubeNet";
 import CubeView, { type CubeViewHandle } from "./CubeView";
 import F2LDiagram from "./F2LDiagram";
@@ -13,7 +14,9 @@ import { algsInGroup, type AlgGroup, type Algorithm } from "@/lib/cube/algorithm
 import { optimalCrossFor } from "@/lib/cube/beginner";
 import { COLOR_NAMES, applyMoves, centerColor, invertAlg, parseAlg, randomScramble, solvedState, type CubeState } from "@/lib/cube/model";
 import { randomScrambleRS, scrambleFor, warmSolver } from "@/lib/solver/client";
-import { formatTime, type Penalty } from "@/lib/timer/stats";
+import { formatAverage, formatTime, type Penalty } from "@/lib/timer/stats";
+import { isDue, review, type Grade } from "@/lib/srs";
+import { useDeck } from "./useDeck";
 
 const pick = <T,>(a: T[]) => a[Math.floor(Math.random() * a.length)];
 const AUF = ["", "U", "U2", "U'"];
@@ -29,7 +32,7 @@ export default function TrainApp() {
       <SiteNav active="/train" />
       <div className="mx-auto max-w-6xl px-4 md:px-5 pb-28 md:pb-16">
         <h1 className="font-[family-name:var(--font-display)] text-3xl font-bold mt-4">Train</h1>
-        <p className="text-sm text-muted mt-1">Short drills for the parts of a solve that make you fast. Your times are saved on this device only.</p>
+        <p className="text-sm text-muted mt-1">Short drills for the parts of a solve that make you fast. Your times are saved on this device only (<Link href="/#backup" className="text-cube-y">back up</Link>).</p>
         <div className="mt-4 grid grid-cols-2 gap-2 max-w-2xl" role="tablist" aria-label="Trainer">
           {(
             [
@@ -110,7 +113,8 @@ const avg = (t?: number[]) => (t && t.length ? t.reduce((a, b) => a + b, 0) / t.
 function CaseTrainer() {
   const [saved, setSaved] = useState<CaseSaved>({ set: "pll", off: [], times: {} });
   const [loaded, setLoaded] = useState(false);
-  const [current, setCurrent] = useState<{ alg: Algorithm; state: CubeState; setup: string[] } | null>(null);
+  const [current, setCurrent] = useState<{ alg: Algorithm; state: CubeState; setup: string[]; due: boolean } | null>(null);
+  const { deck, setDeck, loaded: deckLoaded } = useDeck();
   const [done, setDone] = useState<{ ms: number; best: boolean } | null>(null);
   const [peek, setPeek] = useState(false);
   const [help, setHelp] = useState<boolean | null>(null); // null = decide from whether there are times yet
@@ -134,7 +138,7 @@ function CaseTrainer() {
   const families = useMemo(() => [...new Set(all.map((a) => a.family ?? ""))], [all]);
   const pool = useMemo(() => all.filter((a) => !saved.off.includes(`${set.id}:${a.family}`)), [all, saved.off, set.id]);
 
-  /** Choose the next case: unseen ones first, then mostly the slowest ones. */
+  /** Choose the next case: ones due for review first, then unseen ones, then mostly the slowest ones. */
   const nextCase = useCallback(async (wanted?: Algorithm) => {
     setDone(null);
     setPeek(false);
@@ -142,8 +146,11 @@ function CaseTrainer() {
     const candidates = pool.length > 1 ? pool.filter((a) => a.id !== lastId.current) : pool;
     if (!candidates.length && !wanted) return;
     const unseen = candidates.filter((a) => !saved.times[a.id]?.length);
+    const now = Date.now();
+    const due = candidates.filter((a) => isDue(deck[a.id], now)).sort((a, b) => deck[a.id].due - deck[b.id].due);
     let alg: Algorithm;
     if (wanted) alg = wanted;
+    else if (due.length) alg = due[0];
     else if (unseen.length) alg = pick(unseen);
     else {
       const slowFirst = [...candidates].sort((a, b) => avg(saved.times[b.id])! - avg(saved.times[a.id])!);
@@ -158,26 +165,33 @@ function CaseTrainer() {
     } catch {
       setup = moves;
     }
-    setCurrent({ alg, state, setup });
-  }, [pool, saved.times]);
+    setCurrent({ alg, state, setup, due: isDue(deck[alg.id], Date.now()) });
+  }, [pool, saved.times, deck]);
 
   // first case, and a new one whenever the chosen set changes
   const poolKey = pool.map((a) => a.id).join();
   useEffect(() => {
-    if (!loaded) return;
+    if (!loaded || !deckLoaded) return;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- start a round when the case list changes
     nextCase();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loaded, poolKey]);
+  }, [loaded, deckLoaded, poolKey]);
 
   const onDone = useCallback(
     (ms: number) => {
       if (!current) return;
-      const before = saved.times[current.alg.id] ?? [];
+      const id = current.alg.id;
+      const before = saved.times[id] ?? [];
       setDone({ ms, best: before.length > 0 && ms < Math.min(...before) });
-      setSaved((s) => ({ ...s, times: { ...s.times, [current.alg.id]: [...(s.times[current.alg.id] ?? []), ms].slice(-5) } }));
+      setSaved((s) => ({ ...s, times: { ...s.times, [id]: [...(s.times[id] ?? []), ms].slice(-5) } }));
+      // update the review schedule: peeking means you forgot it, a much slower time than usual means it was hard.
+      // Drilling a case again before it's due doesn't push it further out.
+      const card = deck[id];
+      const prev = avg(before);
+      const g: Grade = peek ? "again" : prev !== null && ms > prev * 1.3 ? "hard" : "good";
+      if (g === "again" || !card || isDue(card)) setDeck((d) => ({ ...d, [id]: review(d[id], g) }));
     },
-    [current, saved.times],
+    [current, saved.times, deck, setDeck, peek],
   );
   const timer = useSpeedTimer({ inspection: false, onDone, enabled: !!current && !done });
 
@@ -219,7 +233,9 @@ function CaseTrainer() {
               <span className="text-xs text-cube-y shrink-0 group-open:hidden">Choose groups</span>
               <span className="text-xs text-cube-y shrink-0 hidden group-open:inline">Done</span>
             </summary>
-            <p className="mt-3 text-xs text-muted leading-relaxed">Cases you haven&apos;t tried come first. After that, your slowest ones come up more often.</p>
+            <p className="mt-3 text-xs text-muted leading-relaxed">
+              Cases due for review come first, then ones you haven&apos;t tried. After that, your slowest ones come up more often.
+            </p>
             <div className="flex items-center gap-2 mt-2 text-xs text-muted">
               <span>Tap a group to switch it off.</span>
               {saved.off.some((k) => k.startsWith(`${set.id}:`)) && (
@@ -267,6 +283,7 @@ function CaseTrainer() {
           <div className="flex-1 min-w-0">
             <p className="text-xs text-muted mb-1">
               <span className="text-fg font-semibold">Set-up moves.</span> From a solved cube, yellow on top, green in front.
+              {current?.due && <span className="ml-2 rounded-md bg-cube-b/25 text-[#8db4ff] px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider">Review</span>}
             </p>
             <p className="font-mono text-base md:text-lg leading-relaxed break-words min-h-[3.5rem]">
               {current ? current.setup.join(" ") : <span className="text-muted text-sm">Picking a case…</span>}
@@ -301,7 +318,7 @@ function CaseTrainer() {
               <div className="mt-2 text-sm">
                 {done.best && <p className="font-semibold text-[#5ee39a] pop">Your fastest {current.alg.name} yet!</p>}
                 <p>
-                  Your average on <span className="font-semibold">{current.alg.name}</span>: {formatTime(avg(saved.times[current.alg.id]))}
+                  Your average on <span className="font-semibold">{current.alg.name}</span>: {formatAverage(avg(saved.times[current.alg.id]))}
                 </p>
                 <div className="flex flex-wrap justify-center gap-2 mt-3">
                   <button className="btn btn-primary px-6 py-2.5 text-sm" onClick={() => nextCase()}>
@@ -345,7 +362,7 @@ function CaseTrainer() {
                       {saved.times[a.id].length} {saved.times[a.id].length === 1 ? "try" : "tries"}
                     </span>
                   </span>
-                  <span className="font-mono text-sm">{formatTime(avg(saved.times[a.id]))}</span>
+                  <span className="font-mono text-sm">{formatAverage(avg(saved.times[a.id]))}</span>
                   <button className="btn btn-ghost px-2.5 py-1.5 text-xs" onClick={() => nextCase(a)} aria-label={`Practise ${a.name} now`}>
                     Practise
                   </button>
@@ -518,7 +535,7 @@ function CrossTrainer() {
             <div className="mt-2 grid grid-cols-3 gap-2">
               {[
                 ["Best", formatTime(Math.min(...times))],
-                [`Avg of last ${recent.length}`, formatTime(avg(recent))],
+                [`Avg of last ${recent.length}`, formatAverage(avg(recent))],
                 ["Attempts", String(times.length)],
               ].map(([label, value]) => (
                 <div key={label} className="rounded-xl bg-white/5 p-2.5">

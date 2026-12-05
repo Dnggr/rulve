@@ -2,7 +2,9 @@
 import type { CubeState } from "../cube/model";
 import type { SolverRequest, SolverResponse } from "./worker";
 
-type Pending = { resolve: (m: string[]) => void; reject: (e: Error) => void };
+type Pending = { resolve: (m: string[]) => void; reject: (e: Error) => void; timer: ReturnType<typeof setTimeout> };
+/** generous: the first request also builds the lookup tables, which takes a while on slow phones */
+const TIMEOUT_MS = 60_000;
 let worker: Worker | null = null;
 let nextId = 1;
 const pending = new Map<number, Pending>();
@@ -13,10 +15,23 @@ function getWorker(): Worker {
   worker.onmessage = (e: MessageEvent<SolverResponse>) => {
     const p = pending.get(e.data.id);
     if (!p) return;
+    clearTimeout(p.timer);
     pending.delete(e.data.id);
     if ("error" in e.data) p.reject(new Error(e.data.error));
     else p.resolve(e.data.moves);
   };
+  // the worker failed to load or crashed (e.g. out of memory): fail every request so callers can fall back
+  const fail = () => {
+    worker?.terminate();
+    worker = null;
+    for (const p of pending.values()) {
+      clearTimeout(p.timer);
+      p.reject(new Error("The solver stopped working"));
+    }
+    pending.clear();
+  };
+  worker.onerror = fail;
+  worker.onmessageerror = fail;
   return worker;
 }
 
@@ -24,8 +39,18 @@ type Body = SolverRequest extends infer R ? (R extends { id: number } ? Omit<R, 
 function ask(body: Body): Promise<string[]> {
   const id = nextId++;
   return new Promise((resolve, reject) => {
-    pending.set(id, { resolve, reject });
-    getWorker().postMessage({ ...body, id });
+    const timer = setTimeout(() => {
+      pending.delete(id);
+      reject(new Error("The solver took too long"));
+    }, TIMEOUT_MS);
+    pending.set(id, { resolve, reject, timer });
+    try {
+      getWorker().postMessage({ ...body, id });
+    } catch (e) {
+      clearTimeout(timer);
+      pending.delete(id);
+      reject(e instanceof Error ? e : new Error(String(e)));
+    }
   });
 }
 

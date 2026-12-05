@@ -9,6 +9,8 @@ import SiteNav from "./SiteNav";
 import { ALGORITHMS, GROUPS, algsInGroup, type AlgGroup, type Algorithm, type Level } from "@/lib/cube/algorithms";
 import { applyMoves, invertAlg, parseAlg, solvedState, type CubeState } from "@/lib/cube/model";
 import { describeMove, isRotation } from "@/lib/cube/notation";
+import { formatGap, isDue, newCard, review, type Deck, type Grade } from "@/lib/srs";
+import { useDeck } from "./useDeck";
 
 const SOLVED = solvedState();
 const caseOf = (a: Algorithm, pre: string[] = []): CubeState => applyMoves(SOLVED, [...pre, ...invertAlg(parseAlg(a.moves))]);
@@ -149,7 +151,43 @@ export default function AlgorithmsApp() {
   useEffect(() => {
     if (loaded) localStorage.setItem(STORE, JSON.stringify({ learned }));
   }, [learned, loaded]);
-  const toggleLearned = (id: string) => setLearned((l) => (l.includes(id) ? l.filter((x) => x !== id) : [...l, id]));
+  const { deck, setDeck, loaded: deckLoaded } = useDeck();
+  const toggleLearned = (id: string) => {
+    const was = learned.includes(id);
+    setLearned((l) => (was ? l.filter((x) => x !== id) : [...l, id]));
+    // a newly learned algorithm comes back for its first review tomorrow
+    setDeck((d) => {
+      const next = { ...d };
+      if (was) delete next[id];
+      else if (!next[id]) next[id] = review(undefined, "good");
+      return next;
+    });
+  };
+  // algorithms ticked before reviews existed get a card that's due now
+  useEffect(() => {
+    if (!loaded || !deckLoaded) return;
+    const missing = learned.filter((id) => !deck[id]);
+    if (missing.length) setDeck((d) => ({ ...d, ...Object.fromEntries(missing.map((id) => [id, newCard(0)])) }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loaded, deckLoaded]);
+  const [now, setNow] = useState(0);
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- the clock is only read on the client
+    setNow(Date.now());
+    const t = setInterval(() => setNow(Date.now()), 60_000);
+    return () => clearInterval(t);
+  }, []);
+  const dueAlgs = useMemo(
+    () =>
+      now
+        ? ALGORITHMS.filter((a) => learned.includes(a.id) && isDue(deck[a.id], now)).sort((a, b) => deck[a.id].due - deck[b.id].due)
+        : [],
+    [learned, deck, now],
+  );
+  const grade = (id: string, g: Grade) => {
+    const t = Date.now();
+    setDeck((d) => ({ ...d, [id]: review(d[id], g, t) }));
+  };
 
   const q = query.trim().toLowerCase();
   const results = useMemo(() => {
@@ -350,6 +388,9 @@ export default function AlgorithmsApp() {
                 </nav>
               )}
 
+              {learned.length > 0 && now > 0 && (
+                <Review due={dueAlgs} deck={deck} learned={learned} now={now} onGrade={grade} onWatch={select} />
+              )}
               {level === "Advanced" && <CfopExplainer />}
               {level !== "Beginner" && <Quiz key={level} level={level} />}
 
@@ -529,6 +570,128 @@ function Quiz({ level }: { level: Level }) {
           </div>
         </div>
       )}
+    </section>
+  );
+}
+
+/* ------------------------------------------------------------------------ */
+/* Spaced-repetition review                                                 */
+/* ------------------------------------------------------------------------ */
+
+const GRADES: { id: Grade; label: string; cls: string }[] = [
+  { id: "again", label: "Forgot", cls: "bg-[#ff3b5c]/15 ring-[#ff3b5c]/50 text-[#ff8da1]" },
+  { id: "hard", label: "Hard", cls: "bg-cube-o/15 ring-cube-o/40 text-cube-o" },
+  { id: "good", label: "Good", cls: "bg-cube-g/15 ring-cube-g/40 text-[#5ee39a]" },
+  { id: "easy", label: "Easy", cls: "bg-cube-b/20 ring-cube-b/50 text-[#8db4ff]" },
+];
+
+function Review({
+  due,
+  deck,
+  learned,
+  now,
+  onGrade,
+  onWatch,
+}: {
+  due: Algorithm[];
+  deck: Deck;
+  learned: string[];
+  now: number;
+  onGrade: (id: string, g: Grade) => void;
+  onWatch: (a: Algorithm) => void;
+}) {
+  /** the cards of this sitting, fixed when it starts so graded ones don't jump back in */
+  const [queue, setQueue] = useState<{ algs: Algorithm[]; at: number; pre: string } | null>(null);
+  const [revealed, setRevealed] = useState(false);
+  const [doneCount, setDoneCount] = useState(0);
+
+  const start = () => {
+    setQueue({ algs: due, at: 0, pre: AUF[Math.floor(Math.random() * 4)] });
+    setRevealed(false);
+    setDoneCount(0);
+  };
+  const card = queue?.algs[queue.at];
+  const nextDue = Math.min(...learned.map((id) => deck[id]?.due ?? Infinity));
+
+  if (!queue || !card) {
+    return (
+      <section className="mt-6 glass rounded-3xl p-4 md:p-5 flex items-center gap-4 flex-wrap">
+        <div className="flex-1 min-w-[14rem]">
+          <h2 className="font-semibold text-lg">Review</h2>
+          <p className="text-xs text-muted mt-0.5 leading-relaxed">
+            {queue && doneCount
+              ? `Nice, ${doneCount} reviewed. `
+              : ""}
+            {due.length
+              ? `${due.length} of your ${learned.length} learned algorithms ${due.length === 1 ? "is" : "are"} ready for a quick check, so you don't forget them.`
+              : `All caught up.${Number.isFinite(nextDue) ? ` Your next review is in ${formatGap(Math.max(0, nextDue - now))}.` : ""} Algorithms you tick come back just before you'd forget them.`}
+          </p>
+        </div>
+        {due.length > 0 && (
+          <button className="btn btn-primary px-5 py-2.5 text-sm" onClick={start}>
+            Review {due.length} now
+          </button>
+        )}
+      </section>
+    );
+  }
+
+  const d = diagramFor(card.group);
+  const advance = (g: Grade) => {
+    onGrade(card.id, g);
+    setDoneCount((n) => n + 1);
+    setRevealed(false);
+    setQueue((q) => q && { ...q, at: q.at + 1, pre: AUF[Math.floor(Math.random() * 4)] });
+  };
+  return (
+    <section className="mt-6 glass rounded-3xl p-4 md:p-5" aria-live="polite">
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="font-semibold text-lg">Review</h2>
+        <span className="text-xs text-muted font-mono">
+          {queue.at + 1}/{queue.algs.length}
+        </span>
+        <button className="text-xs text-muted hover:text-fg underline" onClick={() => setQueue(null)}>
+          Stop
+        </button>
+      </div>
+      <div key={card.id} className="mt-3 grid sm:grid-cols-[auto_1fr] gap-4 items-start fade-up">
+        <div className="flex justify-center">
+          {d ? (
+            <CaseDiagram alg={card} size={130} pre={d === "f2l" ? [] : queue.pre ? [queue.pre] : []} />
+          ) : (
+            <span className="w-[130px] h-[130px] rounded-2xl bg-white/5 grid place-items-center text-center p-3 text-sm font-semibold">{card.name}</span>
+          )}
+        </div>
+        <div>
+          <p className="text-sm">
+            {d ? "Which algorithm solves this case? Do it on your cube, or say the moves in your head." : "Can you do this algorithm from memory?"}
+          </p>
+          {!d && <p className="text-xs text-muted mt-1">{card.recognize}</p>}
+          {!revealed ? (
+            <button className="btn btn-primary px-5 py-2.5 mt-3 text-sm" onClick={() => setRevealed(true)}>
+              Show the answer
+            </button>
+          ) : (
+            <div className="mt-3 fade-up">
+              <p className="text-sm">
+                <span className="font-semibold">{card.name}</span> <span className="font-mono text-cube-y/90 text-xs break-words">{card.moves}</span>
+              </p>
+              <button className="text-xs text-cube-y mt-1" onClick={() => onWatch(card)}>
+                Watch it on the 3D cube
+              </button>
+              <p className="text-xs text-muted mt-3">How well did you know it?</p>
+              <div className="mt-1.5 grid grid-cols-4 gap-1.5">
+                {GRADES.map((g) => (
+                  <button key={g.id} onClick={() => advance(g.id)} className={`rounded-xl ring-1 px-1 py-2 text-xs font-semibold ${g.cls}`}>
+                    {g.label}
+                    <span className="block text-[10px] font-normal opacity-75">{formatGap(review(deck[card.id], g.id, now).due - now)}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
     </section>
   );
 }
